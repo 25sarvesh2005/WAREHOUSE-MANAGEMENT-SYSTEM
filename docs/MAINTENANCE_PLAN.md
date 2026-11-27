@@ -91,4 +91,4 @@ Reduce code and runtime work that the application does not need, make the fronte
   - Added leased outbox dispatcher columns (`claim_token`, `lease_expires_at`).
   - Implemented end-to-end webhook subscription models, outbound HMAC-SHA256 delivery engine, and inbound webhook reception with anti-replay guarantees.
   - Eliminated UI clipping, decimal precision defects, and raw UUID database slop from Floor Pick Station.
-  - Current repository baseline after remediation: `147` collected backend pytest items across 22 modules (`104` non-DB tests pass standalone; `43` DB-backed tests require live PostgreSQL) and `134` Playwright E2E tests across 13 spec files (`134/134` pass with mocked `/api/v1/*`).
+  - Current repository baseline after remediation: `148` collected backend pytest items across 22 modules (`105` non-DB tests pass standalone; `43` DB-backed tests require live PostgreSQL) and `134` Playwright E2E tests across 13 spec files (`134/134` pass with mocked `/api/v1/*`).

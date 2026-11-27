@@ -62,7 +62,7 @@ WAREHOUSE-MANAGEMENT-SYSTEM/
 │   ├── mcp_server/                 # FastMCP protocol server (GET /mcp, POST /mcp/call)
 │   ├── cli/                        # Typer CLI commands for operational tooling
 │   ├── tests/
-│   │   ├── unit/                   # 22 pytest modules (147 tests) — domain logic, controllers, jobs
+│   │   ├── unit/                   # 22 pytest modules (148 tests) — domain logic, controllers, jobs
 │   │   └── e2e/                    # 8 end-to-end test scripts against a live API
 │   └── tools/                      # Operational scripts: seeding, load tests, audits
 ├── frontend/                       # Vite + React 19 + TanStack Router SPA
@@ -236,7 +236,7 @@ Implements the MCP 2024-11-05 specification:
 
 Four-job GitHub Actions workflow (`.github/workflows/ci.yml`):
 
-1. **backend-checks** — import check, `compileall`, full pytest suite (147 unit tests), frontend secret audit
+1. **backend-checks** — import check, `compileall`, full pytest suite (148 unit tests), frontend secret audit
 2. **e2e-checks** — live FastAPI server + 6 end-to-end scenario scripts + concurrency load test
 3. **frontend-checks** — TypeScript typecheck, ESLint, Vite production build
 4. **frontend-e2e** — Playwright browser E2E + axe-core accessibility tests

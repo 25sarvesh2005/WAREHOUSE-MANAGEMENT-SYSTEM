@@ -5,7 +5,7 @@
 
 [![Live App on Vercel](https://img.shields.io/badge/Live_Deployment-Vercel-black?style=for-the-badge&logo=vercel&logoColor=white)](https://warehouse-management-system-jade-seven.vercel.app)
 [![API on Render](https://img.shields.io/badge/Live_API-Render-46E3B7?style=for-the-badge&logo=render&logoColor=white)](https://whitfield-wms-api.onrender.com/docs)
-[![CI Tests](https://img.shields.io/badge/Pytest_Suite-147_Tests-2ea44f?style=for-the-badge&logo=pytest&logoColor=white)](https://github.com/25sarvesh2005/WAREHOUSE-MANAGEMENT-SYSTEM/actions)
+[![CI Tests](https://img.shields.io/badge/Pytest_Suite-148_Tests-2ea44f?style=for-the-badge&logo=pytest&logoColor=white)](https://github.com/25sarvesh2005/WAREHOUSE-MANAGEMENT-SYSTEM/actions)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React 19](https://img.shields.io/badge/React_19-Vite_8-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8+-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -189,7 +189,7 @@ flowchart TB
 
 The entire backend and frontend pipelines are continuously verified with a **4-Job GitHub Actions CI Pipeline**:
 
-- **Backend Pytest Suite:** **147 collected tests across 22 unit modules** (`104` standalone controller/schema/migration/safety tests + `43` live-PostgreSQL tests across outbox, background jobs, MCP, webhooks, voice receiving, and flaw regression suites)
+- **Backend Pytest Suite:** **148 collected tests across 22 unit modules** (`105` standalone controller/schema/migration/safety tests + `43` live-PostgreSQL tests across outbox, background jobs, MCP, webhooks, voice receiving, and flaw regression suites)
 - **Frontend Playwright E2E Suite:** **134 tests passed across 13 spec files** (including `@axe-core/playwright` WCAG accessibility checks, using mocked `/api/v1/*` routes)
 - **Concurrency Stress Test (`load_test_reservations.py`):** Verified 0 over-allocations and strict ledger consistency under concurrent load.
 - **Frontend Secret Audit:** Verified 0 backend credentials, secrets, or database URLs leaked into client bundles.
@@ -327,7 +327,7 @@ WAREHOUSE-MANAGEMENT-SYSTEM/
 │   │   ├── services/voice/         # Web Speech API & Sarvam audio pipeline
 │   │   ├── database/               # Database engine, session, Alembic migrations
 │   │   └── jobs/                   # Periodic background workers (outbox, SLAs)
-│   ├── tests/                      # 147 Pytest unit tests (22 modules) and E2E suites
+│   ├── tests/                      # 148 Pytest unit tests (22 modules) and E2E suites
 │   ├── tools/                      # Data seeders, load tests & verification scripts
 │   ├── Dockerfile                  # Multi-stage backend container build
 │   └── requirements.txt            # Python dependencies

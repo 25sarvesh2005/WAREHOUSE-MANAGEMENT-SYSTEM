@@ -8,7 +8,7 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20Async-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0%20AsyncPG-D71F00?style=for-the-badge&logo=sqlalchemy&logoColor=white)](https://www.sqlalchemy.org/)
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-2.5%20Flash%20RAG-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
-[![Pytest Suite](https://img.shields.io/badge/Tests-147_Collected-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](#-automated-testing--ci-verification)
+[![Pytest Suite](https://img.shields.io/badge/Tests-148_Collected-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](#-automated-testing--ci-verification)
 [![FastMCP](https://img.shields.io/badge/Model_Context_Protocol-FastMCP_2024--11--05-7C3AED?style=for-the-badge&logo=anthropic&logoColor=white)](https://modelcontextprotocol.io)
 [![Alembic Migrations](https://img.shields.io/badge/Alembic-Synchronous%20Runner-orange?style=for-the-badge)](https://alembic.sqlalchemy.org/)
 [![Docker Ready](https://img.shields.io/badge/Docker-Multi--Stage%20Container-2496ED?style=for-the-badge&logo=docker&logoColor=white)](#-containerization--docker-deployment)
@@ -267,7 +267,7 @@ uvicorn main:app --reload --host 127.0.0.1 --port 8080
 
 ## 🧪 Automated Testing & CI Verification
 
-The backend includes a test suite with **147 collected tests across 22 unit modules** (`104` standalone unit/controller/schema/migration tests and `43` live-PostgreSQL tests across background jobs, outbox, MCP tools, webhooks, voice receiving, and system flaw regressions) plus live-API E2E scripts in `tests/e2e/`:
+The backend includes a test suite with **148 collected tests across 22 unit modules** (`105` standalone unit/controller/schema/migration tests and `43` live-PostgreSQL tests across background jobs, outbox, MCP tools, webhooks, voice receiving, and system flaw regressions) plus live-API E2E scripts in `tests/e2e/`:
 
 ```powershell
 # Run the complete test suite
