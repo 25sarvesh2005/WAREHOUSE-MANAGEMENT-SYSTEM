@@ -10,7 +10,12 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, status
 
 from common.logger import get_logger
-from common.warehouse_scope import assert_seller_access, assert_warehouse_access, require_roles
+from common.warehouse_scope import (
+    assert_scoped_record_access,
+    assert_seller_access,
+    assert_warehouse_access,
+    require_roles,
+)
 from core.constants import (
     AuditActionType,
     InventoryMovementType,
@@ -46,8 +51,7 @@ class ReturnController:
         seller_id = UUID(str(data["seller_id"]))
         wh_id = UUID(str(data["warehouse_id"]))
 
-        assert_seller_access(scope, seller_id)
-        assert_warehouse_access(scope, wh_id)
+        assert_scoped_record_access(scope, seller_id=seller_id, warehouse_id=wh_id)
 
         actor_id = UUID(str(scope["user_id"]))
         return_number = f"RET-{datetime.now(UTC).strftime('%Y%m%d')}-{str(uuid4())[:8].upper()}"
@@ -115,6 +119,14 @@ class ReturnController:
         Raises:
             HTTPException: 404 if missing, 409 if invalid state.
         """
+        require_roles(
+            scope,
+            {
+                UserRole.ADMINISTRATOR,
+                UserRole.WAREHOUSE_MANAGER,
+                UserRole.RECEIVER,
+            },
+        )
         actor_id = UUID(str(scope["user_id"]))
 
         async with transaction_session() as session:
@@ -134,11 +146,25 @@ class ReturnController:
                 )
 
             now = datetime.now(UTC)
-            line_updates = {str(item["line_id"]): item for item in data.get("lines", [])}
+            line_map = {str(line.id): line for line in ret.lines}
+            line_updates: dict[str, dict[str, Any]] = {}
+            for item in data.get("lines", []):
+                raw_line_id = str(item["line_id"])
+                if raw_line_id not in line_map:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Return line {raw_line_id} does not belong to return {return_id}.",
+                    )
+                line_updates[raw_line_id] = item
 
             for line in ret.lines:
                 update_item = line_updates.get(str(line.id), {})
                 rcv_qty = Decimal(str(update_item.get("received_quantity", line.expected_quantity)))
+                if rcv_qty < Decimal("0.00"):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Received quantity cannot be negative.",
+                    )
                 line.received_quantity = rcv_qty
 
                 if rcv_qty > Decimal("0.00") and line.product_id is not None:
@@ -205,11 +231,11 @@ class ReturnController:
         """
         require_roles(
             scope,
-            [
+            {
                 UserRole.ADMINISTRATOR,
                 UserRole.WAREHOUSE_MANAGER,
                 UserRole.RECEIVER,
-            ],
+            },
         )
         actor_id = UUID(str(scope["user_id"]))
 
@@ -231,18 +257,71 @@ class ReturnController:
 
             now = datetime.now(UTC)
             dispositions_payload = data.get("dispositions", [])
+            if not dispositions_payload:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="At least one return disposition entry is required.",
+                )
+
+            allowed_disp_states = {state.value for state in ReturnDispositionState}
+            line_map = {line.id: line for line in ret.lines}
+            planned_qty_by_line: dict[UUID, Decimal] = {}
+            validated_dispositions: list[tuple[Any, str, Decimal, UUID | None, str | None]] = []
 
             for disp_item in dispositions_payload:
                 line_id = UUID(str(disp_item["return_line_id"]))
-                disp_state = str(disp_item["disposition_state"])
+                disp_state = str(disp_item["disposition_state"]).upper()
                 qty = Decimal(str(disp_item["quantity"]))
                 raw_dest_id = disp_item.get("destination_location_id")
                 dest_loc_id = UUID(str(raw_dest_id)) if raw_dest_id else None
 
-                # Find line
-                target_line = next((line for line in ret.lines if line.id == line_id), None)
-                if target_line is None or target_line.product_id is None:
-                    continue
+                if disp_state not in allowed_disp_states:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Unsupported disposition state '{disp_state}'.",
+                    )
+                if qty <= Decimal("0.00"):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Disposition quantity must be greater than 0.",
+                    )
+
+                target_line = line_map.get(line_id)
+                if target_line is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Return line {line_id} does not belong to return {return_id}.",
+                    )
+                if target_line.product_id is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Return line {line_id} must have a product_id before disposition.",
+                    )
+
+                prior_disposed = sum(
+                    (d.quantity for d in getattr(target_line, "dispositions", []) or []),
+                    Decimal("0.00"),
+                )
+                cumulative = (
+                    prior_disposed + planned_qty_by_line.get(line_id, Decimal("0.00")) + qty
+                )
+                if cumulative > target_line.received_quantity:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Disposition total ({cumulative}) exceeds received quantity "
+                            f"({target_line.received_quantity}) for line {line_id}."
+                        ),
+                    )
+                planned_qty_by_line[line_id] = (
+                    planned_qty_by_line.get(line_id, Decimal("0.00")) + qty
+                )
+                validated_dispositions.append(
+                    (target_line, disp_state, qty, dest_loc_id, disp_item.get("notes"))
+                )
+
+            for target_line, disp_state, qty, dest_loc_id, disp_notes in validated_dispositions:
+                line_id = target_line.id
 
                 # Create disposition audit row
                 await return_crud.create_return_disposition(
@@ -251,7 +330,7 @@ class ReturnController:
                     disposition_state=disp_state,
                     quantity=qty,
                     destination_location_id=dest_loc_id,
-                    notes=disp_item.get("notes"),
+                    notes=disp_notes,
                 )
 
                 # Map disposition state string to operational InventoryState
@@ -323,7 +402,11 @@ class ReturnController:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Return {return_id} not found.",
                 )
-            assert_seller_access(scope, ret.seller_id)
+            assert_scoped_record_access(
+                scope,
+                seller_id=ret.seller_id,
+                warehouse_id=ret.warehouse_id,
+            )
             return ret
 
     async def list_returns(
@@ -355,12 +438,40 @@ class ReturnController:
             tuple[list[Return], int]: Tuple containing return entities and total record count.
         """
         logger.info("Executing ReturnController.list_returns")
+        role = str(scope.get("role", ""))
+        seller_scope: list[UUID] | None = None
+        warehouse_scope: list[UUID] | None = None
+
+        if seller_id is not None:
+            if role != UserRole.ADMINISTRATOR.value and (
+                role == UserRole.SELLER.value or scope.get("seller_ids")
+            ):
+                assert_seller_access(scope, seller_id)
+        elif role == UserRole.SELLER.value:
+            seller_scope = [UUID(str(value)) for value in scope.get("seller_ids", [])]
+            if not seller_scope:
+                return [], 0
+
+        if warehouse_id is not None:
+            if role != UserRole.ADMINISTRATOR.value and role != UserRole.SELLER.value:
+                assert_warehouse_access(scope, warehouse_id)
+        elif role in {
+            UserRole.WAREHOUSE_MANAGER.value,
+            UserRole.RECEIVER.value,
+            UserRole.PICKER_PACKER.value,
+        }:
+            warehouse_scope = [UUID(str(value)) for value in scope.get("warehouse_ids", [])]
+            if not warehouse_scope:
+                return [], 0
+
         async with transaction_session() as session:
             returns, total = await return_crud.list_returns(
                 session,
                 q=q,
                 seller_id=seller_id,
+                seller_ids=seller_scope,
                 warehouse_id=warehouse_id,
+                warehouse_ids=warehouse_scope,
                 status=status_val,
                 limit=limit,
                 offset=offset,

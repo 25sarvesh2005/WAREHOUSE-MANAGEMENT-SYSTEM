@@ -12,7 +12,12 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, status
 
 from common.logger import get_logger
-from common.warehouse_scope import assert_seller_access, assert_warehouse_access, require_roles
+from common.warehouse_scope import (
+    assert_scoped_record_access,
+    assert_seller_access,
+    assert_warehouse_access,
+    require_roles,
+)
 from core.constants import (
     AuditActionType,
     InventoryMovementType,
@@ -69,8 +74,7 @@ class OrderController:
         seller_order_number = str(order_data["seller_order_number"]).strip()
         actor_id = UUID(str(scope["user_id"]))
 
-        assert_seller_access(scope, str(seller_id))
-        assert_warehouse_access(scope, str(warehouse_id))
+        assert_scoped_record_access(scope, seller_id=seller_id, warehouse_id=warehouse_id)
 
         async with transaction_session() as session:
             # Check for existing seller order number duplicate
@@ -202,9 +206,11 @@ class OrderController:
                     status_code=status.HTTP_404_NOT_FOUND, detail="Order not found"
                 )
 
-            assert_seller_access(scope, str(order.seller_id))
-            if scope.get("role") != UserRole.SELLER.value:
-                assert_warehouse_access(scope, str(order.warehouse_id))
+            assert_scoped_record_access(
+                scope,
+                seller_id=order.seller_id,
+                warehouse_id=order.warehouse_id,
+            )
             return order
 
     async def list_orders(
@@ -230,25 +236,29 @@ class OrderController:
         Returns:
             list[Order]: Matching order models.
         """
+        role = str(scope.get("role", ""))
         if seller_id is not None:
-            assert_seller_access(scope, str(seller_id))
-        if warehouse_id is not None:
+            if role != UserRole.ADMINISTRATOR.value and (
+                role == UserRole.SELLER.value or scope.get("seller_ids")
+            ):
+                assert_seller_access(scope, str(seller_id))
+        if warehouse_id is not None and role != UserRole.SELLER.value:
             assert_warehouse_access(scope, str(warehouse_id))
 
         seller_scope: list[UUID] | None = None
         warehouse_scope: list[UUID] | None = None
-        if seller_id is None and scope.get("role") == UserRole.SELLER.value:
+        if seller_id is None and role == UserRole.SELLER.value:
             seller_scope = [UUID(str(value)) for value in scope.get("seller_ids", [])]
-        if (
-            warehouse_id is None
-            and scope.get("role")
-            in {
-                UserRole.RECEIVER.value,
-                UserRole.PICKER_PACKER.value,
-                UserRole.WAREHOUSE_MANAGER.value,
-            }
-        ):
+            if not seller_scope:
+                return []
+        if warehouse_id is None and role in {
+            UserRole.RECEIVER.value,
+            UserRole.PICKER_PACKER.value,
+            UserRole.WAREHOUSE_MANAGER.value,
+        }:
             warehouse_scope = [UUID(str(value)) for value in scope.get("warehouse_ids", [])]
+            if not warehouse_scope:
+                return []
 
         async with transaction_session() as session:
             orders = await order_crud.list_orders(
@@ -305,8 +315,11 @@ class OrderController:
                     status_code=status.HTTP_404_NOT_FOUND, detail="Order not found"
                 )
 
-            assert_seller_access(scope, str(order.seller_id))
-            assert_warehouse_access(scope, str(order.warehouse_id))
+            assert_scoped_record_access(
+                scope,
+                seller_id=order.seller_id,
+                warehouse_id=order.warehouse_id,
+            )
 
             if order.status in {
                 OrderStatus.CANCELLED.value,
@@ -524,8 +537,11 @@ class OrderController:
                     status_code=status.HTTP_404_NOT_FOUND, detail="Order not found"
                 )
 
-            assert_seller_access(scope, str(order.seller_id))
-            assert_warehouse_access(scope, str(order.warehouse_id))
+            assert_scoped_record_access(
+                scope,
+                seller_id=order.seller_id,
+                warehouse_id=order.warehouse_id,
+            )
 
             if order.status in {OrderStatus.SHIPPED.value, OrderStatus.CANCELLED.value}:
                 raise HTTPException(
@@ -556,6 +572,18 @@ class OrderController:
 
                     line.cancelled_quantity += rel_qty
                     line.reserved_quantity = Decimal("0.00")
+
+                shipped_qty = getattr(line, "shipped_quantity", Decimal("0.00")) or Decimal("0.00")
+                remaining_uncancelled = (
+                    line.ordered_quantity
+                    - line.reserved_quantity
+                    - shipped_qty
+                    - line.cancelled_quantity
+                )
+                if remaining_uncancelled > Decimal("0.00"):
+                    line.cancelled_quantity += remaining_uncancelled
+                if hasattr(line, "backordered_quantity"):
+                    line.backordered_quantity = Decimal("0.00")
 
                 for res in line.reservations:
                     if res.status == "ACTIVE":

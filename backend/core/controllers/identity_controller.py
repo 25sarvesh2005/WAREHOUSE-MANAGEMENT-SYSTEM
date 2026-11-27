@@ -151,11 +151,10 @@ class IdentityController:
         try:
             async with transaction_session() as session:
                 user = await identity_crud.get_user_by_email(session, normalized_email)
-                password_matches = user is not None and verify_password(
+                if user is None or not verify_password(
                     str(login_data["password"]),
                     user.hashed_password,
-                )
-                if not password_matches:
+                ):
                     logger.warning("Failed login for email %s", normalized_email)
                     raise HTTPException(
                         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -285,7 +284,7 @@ class IdentityController:
 
                 if "warehouse_id" in user_data and user_data["warehouse_id"]:
                     w_id = UUID(str(user_data["warehouse_id"]))
-                    await identity_crud.create_user_warehouse_assignment(
+                    await identity_crud.assign_user_to_warehouse(
                         session, user_id=user.id, warehouse_id=w_id, assignment_role=target_role
                     )
 

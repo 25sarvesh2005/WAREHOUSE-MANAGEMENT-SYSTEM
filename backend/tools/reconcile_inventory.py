@@ -27,6 +27,7 @@ from core.database.database import (
     connect_to_database,
     transaction_session,
 )
+from core.models.inventory_model import InventoryBalance
 
 
 async def run_reconciliation(warehouse_id: str | None = None, seller_id: str | None = None) -> None:
@@ -55,13 +56,22 @@ async def run_reconciliation(warehouse_id: str | None = None, seller_id: str | N
 
     try:
         async with transaction_session() as session:
-            # 1. Fetch live projection balances
-            projections = await inventory_crud.list_balances(
-                session,
-                warehouse_id=wh_uuid,
-                seller_id=seller_uuid,
-                limit=1000,
-            )
+            # 1. Fetch live projection balances across all pages
+            projections: list[InventoryBalance] = []
+            page_size = 1000
+            offset = 0
+            while True:
+                batch = await inventory_crud.list_balances(
+                    session,
+                    warehouse_id=wh_uuid,
+                    seller_id=seller_uuid,
+                    limit=page_size,
+                    offset=offset,
+                )
+                projections.extend(batch)
+                if len(batch) < page_size:
+                    break
+                offset += page_size
 
             # Map projection key -> quantity
             proj_map = {}

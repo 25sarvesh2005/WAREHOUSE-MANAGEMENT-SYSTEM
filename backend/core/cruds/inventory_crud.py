@@ -128,6 +128,21 @@ async def get_balance_for_update(
     return result.scalar_one_or_none()
 
 
+_NON_NEGATIVE_STATES = frozenset(
+    {
+        "AVAILABLE",
+        "RESERVED",
+        "IN_TRANSIT",
+        "PICKED",
+        "PACKED",
+        "SHIPPED",
+        "DAMAGED",
+        "QUARANTINED",
+        "RETURN_INSPECTION",
+    }
+)
+
+
 async def update_balance_projection(
     session: AsyncSession,
     *,
@@ -185,16 +200,7 @@ async def update_balance_projection(
 
     if balance is None:
         new_quantity = quantity_delta
-        if new_quantity < Decimal("0.00") and inventory_state in {
-            "AVAILABLE",
-            "RESERVED",
-            "PICKED",
-            "PACKED",
-            "SHIPPED",
-            "DAMAGED",
-            "QUARANTINED",
-            "RETURN_INSPECTION",
-        }:
+        if new_quantity < Decimal("0.00") and inventory_state in _NON_NEGATIVE_STATES:
             raise ValueError(
                 f"Insufficient inventory balance for state '{inventory_state}': "
                 f"resulting quantity {new_quantity} cannot be negative."
@@ -211,16 +217,7 @@ async def update_balance_projection(
         session.add(balance)
     else:
         new_quantity = balance.quantity + quantity_delta
-        if new_quantity < Decimal("0.00") and inventory_state in {
-            "AVAILABLE",
-            "RESERVED",
-            "PICKED",
-            "PACKED",
-            "SHIPPED",
-            "DAMAGED",
-            "QUARANTINED",
-            "RETURN_INSPECTION",
-        }:
+        if new_quantity < Decimal("0.00") and inventory_state in _NON_NEGATIVE_STATES:
             raise ValueError(
                 f"Insufficient inventory balance for state '{inventory_state}': "
                 f"current {balance.quantity} + delta {quantity_delta} = "
@@ -320,6 +317,7 @@ async def list_balances(
     seller_id: UUID | None = None,
     seller_ids: Sequence[UUID] | None = None,
     warehouse_id: UUID | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
     location_id: UUID | None = None,
     product_id: UUID | None = None,
     inventory_state: str | None = None,
@@ -359,6 +357,8 @@ async def list_balances(
         stmt = stmt.where(InventoryBalance.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(InventoryBalance.warehouse_id == warehouse_id)
+    elif warehouse_ids is not None:
+        stmt = stmt.where(InventoryBalance.warehouse_id.in_(warehouse_ids))
     if location_id is not None:
         stmt = stmt.where(InventoryBalance.location_id == location_id)
     if product_id is not None:
@@ -374,7 +374,9 @@ async def list_movements(
     session: AsyncSession,
     *,
     seller_id: UUID | None = None,
+    seller_ids: Sequence[UUID] | None = None,
     warehouse_id: UUID | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
     product_id: UUID | None = None,
     movement_type: str | None = None,
     source_id: UUID | None = None,
@@ -387,7 +389,9 @@ async def list_movements(
     Args:
         session: Transaction-scoped SQLAlchemy async session.
         seller_id: Optional seller filter.
+        seller_ids: Optional seller scope filter.
         warehouse_id: Optional warehouse filter.
+        warehouse_ids: Optional warehouse scope filter.
         product_id: Optional product filter.
         movement_type: Optional movement category filter.
         source_id: Optional source entity UUID filter.
@@ -409,8 +413,12 @@ async def list_movements(
     )
     if seller_id is not None:
         stmt = stmt.where(InventoryMovement.seller_id == seller_id)
+    elif seller_ids is not None:
+        stmt = stmt.where(InventoryMovement.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(InventoryMovement.warehouse_id == warehouse_id)
+    elif warehouse_ids is not None:
+        stmt = stmt.where(InventoryMovement.warehouse_id.in_(warehouse_ids))
     if product_id is not None:
         stmt = stmt.where(InventoryMovement.product_id == product_id)
     if movement_type is not None:
@@ -508,6 +516,7 @@ async def rebuild_ledger_balances(
     session: AsyncSession,
     *,
     warehouse_id: UUID | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
     seller_id: UUID | None = None,
 ) -> list[dict[str, Any]]:
     """
@@ -519,6 +528,7 @@ async def rebuild_ledger_balances(
     Args:
         session: Transaction-scoped SQLAlchemy async session.
         warehouse_id: Optional target warehouse UUID filter.
+        warehouse_ids: Optional permitted warehouse UUID filter.
         seller_id: Optional target seller UUID filter.
 
     Returns:
@@ -544,6 +554,8 @@ async def rebuild_ledger_balances(
 
     if warehouse_id is not None:
         stmt = stmt.where(InventoryMovement.warehouse_id == warehouse_id)
+    elif warehouse_ids is not None:
+        stmt = stmt.where(InventoryMovement.warehouse_id.in_(warehouse_ids))
     if seller_id is not None:
         stmt = stmt.where(InventoryMovement.seller_id == seller_id)
 

@@ -201,7 +201,7 @@ async def call_mcp_tool(
             detail=f"Unknown tool: {tool_name}",
         )
 
-    tool_func = MCP_TOOLS[tool_name]
+    tool_func: Any = MCP_TOOLS[tool_name]
     try:
         # Pass requester and kwargs
         result = await tool_func(requester=requester, **tool_args)

@@ -43,6 +43,16 @@ class _RequestIDFilter(logging.Filter):
         return True
 
 
+class _SafeRotatingFileHandler(RotatingFileHandler):
+    """RotatingFileHandler that ignores Windows lock contention during rollover."""
+
+    def doRollover(self) -> None:
+        try:
+            super().doRollover()
+        except PermissionError:
+            pass
+
+
 def get_logger(name: str) -> logging.Logger:
     """Return a configured logger for the given module name.
 
@@ -78,11 +88,12 @@ def get_logger(name: str) -> logging.Logger:
     stream_handler.setLevel(logging.INFO)
     stream_handler.setFormatter(formatter)
     stream_handler.addFilter(_RequestIDFilter())
+    logger.addHandler(stream_handler)
 
     try:
         log_dir = Path("logs")
         log_dir.mkdir(parents=True, exist_ok=True)
-        file_handler = RotatingFileHandler(
+        file_handler = _SafeRotatingFileHandler(
             log_dir / "warehouse.log",
             maxBytes=5 * 1024 * 1024,
             backupCount=3,

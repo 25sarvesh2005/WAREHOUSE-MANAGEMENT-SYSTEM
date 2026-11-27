@@ -14,7 +14,12 @@ from fastapi import HTTPException, status
 
 from common.logger import get_logger
 from common.pagination import normalize_pagination
-from common.warehouse_scope import assert_seller_access, assert_warehouse_access, require_roles
+from common.warehouse_scope import (
+    assert_scoped_record_access,
+    assert_seller_access,
+    assert_warehouse_access,
+    require_roles,
+)
 from core.constants import (
     AuditActionType,
     InventoryMovementType,
@@ -68,8 +73,7 @@ class ReceivingController:
         seller_id = UUID(str(receipt_data["seller_id"]))
         warehouse_id = UUID(str(receipt_data["warehouse_id"]))
 
-        assert_seller_access(scope, str(seller_id))
-        assert_warehouse_access(scope, str(warehouse_id))
+        assert_scoped_record_access(scope, seller_id=seller_id, warehouse_id=warehouse_id)
 
         client_draft_id = receipt_data.get("client_draft_id")
         source_type = str(receipt_data["source_type"])
@@ -173,8 +177,11 @@ class ReceivingController:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail="Receipt not found"
                 )
-            assert_seller_access(scope, str(receipt.seller_id))
-            assert_warehouse_access(scope, str(receipt.warehouse_id))
+            assert_scoped_record_access(
+                scope,
+                seller_id=receipt.seller_id,
+                warehouse_id=receipt.warehouse_id,
+            )
             return receipt
 
     async def list_receipts(
@@ -205,16 +212,39 @@ class ReceivingController:
             HTTPException: If scope access is denied.
         """
         normalized_limit, normalized_offset = normalize_pagination(limit, offset)
+        role = str(scope.get("role", ""))
+        seller_scope: list[UUID] | None = None
+        warehouse_scope: list[UUID] | None = None
+
         if seller_id is not None:
-            assert_seller_access(scope, str(seller_id))
+            if role != UserRole.ADMINISTRATOR.value and (
+                role == UserRole.SELLER.value or scope.get("seller_ids")
+            ):
+                assert_seller_access(scope, str(seller_id))
+        elif role == UserRole.SELLER.value:
+            seller_scope = [UUID(str(value)) for value in scope.get("seller_ids", [])]
+            if not seller_scope:
+                return []
+
         if warehouse_id is not None:
-            assert_warehouse_access(scope, str(warehouse_id))
+            if role != UserRole.ADMINISTRATOR.value and role != UserRole.SELLER.value:
+                assert_warehouse_access(scope, str(warehouse_id))
+        elif role in {
+            UserRole.WAREHOUSE_MANAGER.value,
+            UserRole.RECEIVER.value,
+            UserRole.PICKER_PACKER.value,
+        }:
+            warehouse_scope = [UUID(str(value)) for value in scope.get("warehouse_ids", [])]
+            if not warehouse_scope:
+                return []
 
         async with transaction_session() as session:
             return await receiving_crud.list_receipts(
                 session,
                 seller_id=seller_id,
+                seller_ids=seller_scope,
                 warehouse_id=warehouse_id,
+                warehouse_ids=warehouse_scope,
                 status=receipt_status,
                 limit=normalized_limit,
                 offset=normalized_offset,
@@ -260,8 +290,11 @@ class ReceivingController:
                     detail=f"Cannot modify line items on a {receipt.status} receipt",
                 )
 
-            assert_seller_access(scope, str(receipt.seller_id))
-            assert_warehouse_access(scope, str(receipt.warehouse_id))
+            assert_scoped_record_access(
+                scope,
+                seller_id=receipt.seller_id,
+                warehouse_id=receipt.warehouse_id,
+            )
 
             product = await catalog_crud.get_product_by_id(session, product_id)
             if product is None:
@@ -376,6 +409,11 @@ class ReceivingController:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail="Receipt not found"
                 )
+            assert_scoped_record_access(
+                scope,
+                seller_id=receipt.seller_id,
+                warehouse_id=receipt.warehouse_id,
+            )
 
             if receipt.status == ReceiptStatus.COMPLETED.value:
                 raise HTTPException(
@@ -394,9 +432,6 @@ class ReceivingController:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Receipt has no line items to complete",
                 )
-
-            assert_seller_access(scope, str(receipt.seller_id))
-            assert_warehouse_access(scope, str(receipt.warehouse_id))
 
             # Duplicate protection check (unless override flag is set)
             if not receipt.is_duplicate_override:
@@ -541,6 +576,11 @@ class ReceivingController:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail="Receipt not found"
                 )
+            assert_scoped_record_access(
+                scope,
+                seller_id=receipt.seller_id,
+                warehouse_id=receipt.warehouse_id,
+            )
 
             orig_receipt = await receiving_crud.get_receipt_by_id(session, orig_id)
             if orig_receipt is None:
@@ -600,6 +640,11 @@ class ReceivingController:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail="Receipt not found"
                 )
+            assert_scoped_record_access(
+                scope,
+                seller_id=receipt.seller_id,
+                warehouse_id=receipt.warehouse_id,
+            )
 
             if receipt.status == ReceiptStatus.COMPLETED.value:
                 raise HTTPException(

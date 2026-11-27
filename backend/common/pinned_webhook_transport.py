@@ -8,7 +8,7 @@ from collections.abc import Iterable
 import httpcore
 import httpx
 from httpcore._backends.auto import AutoBackend
-from httpcore._backends.base import AsyncNetworkBackend, AsyncNetworkStream
+from httpcore._backends.base import SOCKET_OPTION, AsyncNetworkBackend, AsyncNetworkStream
 
 from common.webhook_url import PublicHttpsDestination
 
@@ -28,7 +28,7 @@ class _PinnedNetworkBackend(AsyncNetworkBackend):
         port: int,
         timeout: float | None = None,
         local_address: str | None = None,
-        socket_options: Iterable[tuple[int, int, int | bytes]] | None = None,
+        socket_options: Iterable[SOCKET_OPTION] | None = None,
     ) -> AsyncNetworkStream:
         normalized_host = host.lower().rstrip(".").strip("[]")
         if normalized_host != self._hostname or port != self._port:

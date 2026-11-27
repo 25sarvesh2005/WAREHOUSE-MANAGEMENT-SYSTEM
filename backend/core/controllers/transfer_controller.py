@@ -10,7 +10,11 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, status
 
 from common.logger import get_logger
-from common.warehouse_scope import assert_seller_access, assert_warehouse_access, require_roles
+from common.warehouse_scope import (
+    assert_scoped_record_access,
+    assert_warehouse_access,
+    require_roles,
+)
 from core.constants import (
     AuditActionType,
     InventoryMovementType,
@@ -55,8 +59,11 @@ class TransferController:
                 detail="Origin and destination warehouses must be different.",
             )
 
-        assert_seller_access(scope, seller_id)
-        assert_warehouse_access(scope, origin_wh_id)
+        assert_scoped_record_access(
+            scope,
+            seller_id=seller_id,
+            warehouse_ids_any=[origin_wh_id, dest_wh_id],
+        )
 
         actor_id = UUID(str(scope["user_id"]))
         transfer_number = f"TRF-{datetime.now(UTC).strftime('%Y%m%d')}-{str(uuid4())[:8].upper()}"
@@ -115,10 +122,10 @@ class TransferController:
         """
         require_roles(
             scope,
-            [
+            {
                 UserRole.ADMINISTRATOR,
                 UserRole.WAREHOUSE_MANAGER,
-            ],
+            },
         )
         actor_id = UUID(str(scope["user_id"]))
 
@@ -131,6 +138,12 @@ class TransferController:
                 )
 
             assert_warehouse_access(scope, transfer.origin_warehouse_id)
+
+            if transfer.status != TransferStatus.PENDING_APPROVAL.value:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Cannot approve transfer in {transfer.status} status.",
+                )
 
             # Segregation of duties: Creator cannot approve unless Administrator
             if (
@@ -319,7 +332,26 @@ class TransferController:
                 )
 
             now = datetime.now(UTC)
-            line_updates = {str(item["line_id"]): item for item in data.get("lines", [])}
+            line_map = {str(line.id): line for line in transfer.lines}
+            submitted_lines = data.get("lines", [])
+            line_updates: dict[str, dict[str, Any]] = {}
+            for item in submitted_lines:
+                raw_line_id = str(item["line_id"])
+                if raw_line_id not in line_map:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Transfer line {raw_line_id} does not belong to "
+                            f"transfer {transfer_id}."
+                        ),
+                    )
+                if raw_line_id in line_updates:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Duplicate transfer line {raw_line_id} in receipt payload.",
+                    )
+                line_updates[raw_line_id] = item
+
             has_discrepancy = False
 
             for line in transfer.lines:
@@ -328,24 +360,30 @@ class TransferController:
                     str(update_item.get("received_good_quantity", line.dispatched_quantity))
                 )
                 damaged_qty = Decimal(str(update_item.get("received_damaged_quantity", "0.00")))
+                if good_qty < Decimal("0.00") or damaged_qty < Decimal("0.00"):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Received good and damaged quantities must be non-negative.",
+                    )
                 dispatched_qty = line.dispatched_quantity
 
                 # Deduct IN_TRANSIT stock
-                m_transit_out = InventoryMovement(
-                    seller_id=transfer.seller_id,
-                    product_id=line.product_id,
-                    warehouse_id=transfer.destination_warehouse_id,
-                    inventory_state=InventoryState.IN_TRANSIT.value,
-                    quantity_delta=-dispatched_qty,
-                    movement_type=InventoryMovementType.TRANSFER_RECEIPT.value,
-                    source_type="transfers",
-                    source_id=transfer.id,
-                    source_line_id=line.id,
-                    idempotency_key=f"trf-rcv-out-{transfer.id}-{line.id}",
-                    actor_user_id=actor_id,
-                    occurred_at=now,
-                )
-                await inventory_crud.apply_movement(session, m_transit_out)
+                if dispatched_qty > Decimal("0.00"):
+                    m_transit_out = InventoryMovement(
+                        seller_id=transfer.seller_id,
+                        product_id=line.product_id,
+                        warehouse_id=transfer.destination_warehouse_id,
+                        inventory_state=InventoryState.IN_TRANSIT.value,
+                        quantity_delta=-dispatched_qty,
+                        movement_type=InventoryMovementType.TRANSFER_RECEIPT.value,
+                        source_type="transfers",
+                        source_id=transfer.id,
+                        source_line_id=line.id,
+                        idempotency_key=f"trf-rcv-out-{transfer.id}-{line.id}",
+                        actor_user_id=actor_id,
+                        occurred_at=now,
+                    )
+                    await inventory_crud.apply_movement(session, m_transit_out)
 
                 # Add good qty to destination AVAILABLE
                 if good_qty > Decimal("0.00"):
@@ -485,6 +523,12 @@ class TransferController:
 
             assert_warehouse_access(scope, transfer.destination_warehouse_id)
 
+            if transfer.status != TransferStatus.DISCREPANCY_REVIEW.value:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Cannot resolve discrepancy for transfer in {transfer.status} status.",
+                )
+
             transfer.status = TransferStatus.RECEIVED.value
             if data.get("notes"):
                 transfer.notes = (
@@ -513,7 +557,11 @@ class TransferController:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Transfer {transfer_id} not found.",
                 )
-            assert_seller_access(scope, transfer.seller_id)
+            assert_scoped_record_access(
+                scope,
+                seller_id=transfer.seller_id,
+                warehouse_ids_any=[transfer.origin_warehouse_id, transfer.destination_warehouse_id],
+            )
             return transfer
 
     async def list_transfers(
@@ -547,13 +595,39 @@ class TransferController:
             tuple[list[Transfer], int]: Tuple containing transfer entities and total record count.
         """
         logger.info("Executing TransferController.list_transfers")
+        role = str(scope.get("role", ""))
+        seller_scope: list[UUID] | None = None
+        warehouse_scope: list[UUID] | None = None
+
+        if seller_id is not None:
+            if role != UserRole.ADMINISTRATOR.value and (
+                role == UserRole.SELLER.value or scope.get("seller_ids")
+            ):
+                assert_scoped_record_access(scope, seller_id=seller_id)
+        elif role == UserRole.SELLER.value:
+            seller_scope = [UUID(str(value)) for value in scope.get("seller_ids", [])]
+            if not seller_scope:
+                return [], 0
+
+        warehouse_staff_roles = {
+            UserRole.WAREHOUSE_MANAGER.value,
+            UserRole.RECEIVER.value,
+            UserRole.PICKER_PACKER.value,
+        }
+        if role in warehouse_staff_roles:
+            warehouse_scope = [UUID(str(value)) for value in scope.get("warehouse_ids", [])]
+            if not warehouse_scope:
+                return [], 0
+
         async with transaction_session() as session:
             transfers, total = await transfer_crud.list_transfers(
                 session,
                 q=q,
                 seller_id=seller_id,
+                seller_ids=seller_scope,
                 origin_warehouse_id=origin_warehouse_id,
                 destination_warehouse_id=destination_warehouse_id,
+                warehouse_ids=warehouse_scope,
                 status=status_val,
                 limit=limit,
                 offset=offset,

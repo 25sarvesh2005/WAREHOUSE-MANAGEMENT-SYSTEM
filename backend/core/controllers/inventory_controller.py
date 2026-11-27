@@ -31,6 +31,43 @@ logger = get_logger(__name__)
 class InventoryController:
     """Controller for inventory balance, ledger, and reconciliation workflows."""
 
+    @staticmethod
+    def _resolve_read_filters(
+        scope: dict[str, Any],
+        *,
+        seller_id: UUID | None,
+        warehouse_id: UUID | None,
+    ) -> tuple[list[UUID] | None, list[UUID] | None, bool]:
+        """Resolve seller/warehouse filter lists and detect empty fail-closed scopes."""
+        role = str(scope.get("role", ""))
+        seller_scope: list[UUID] | None = None
+        warehouse_scope: list[UUID] | None = None
+
+        if seller_id is not None:
+            if role != UserRole.ADMINISTRATOR.value and (
+                role == UserRole.SELLER.value or scope.get("seller_ids")
+            ):
+                assert_seller_access(scope, str(seller_id))
+        elif role == UserRole.SELLER.value:
+            seller_scope = [UUID(str(value)) for value in scope.get("seller_ids", [])]
+            if not seller_scope:
+                return None, None, True
+
+        warehouse_staff_roles = {
+            UserRole.WAREHOUSE_MANAGER.value,
+            UserRole.RECEIVER.value,
+            UserRole.PICKER_PACKER.value,
+        }
+        if warehouse_id is not None:
+            if role != UserRole.ADMINISTRATOR.value and role != UserRole.SELLER.value:
+                assert_warehouse_access(scope, str(warehouse_id))
+        elif role in warehouse_staff_roles:
+            warehouse_scope = [UUID(str(value)) for value in scope.get("warehouse_ids", [])]
+            if not warehouse_scope:
+                return None, None, True
+
+        return seller_scope, warehouse_scope, False
+
     async def list_balances(
         self,
         scope: dict[str, Any],
@@ -64,22 +101,21 @@ class InventoryController:
         """
         logger.info("Executing InventoryController.list_balances")
         normalized_limit, normalized_offset = normalize_pagination(limit, offset)
-
-        if seller_id is not None:
-            assert_seller_access(scope, str(seller_id))
-        elif scope.get("role") != UserRole.ADMINISTRATOR.value and scope.get("seller_ids"):
-            seller_id = UUID(str(scope["seller_ids"][0]))
-
-        if warehouse_id is not None:
-            assert_warehouse_access(scope, str(warehouse_id))
-        elif scope.get("role") != UserRole.ADMINISTRATOR.value and scope.get("warehouse_ids"):
-            warehouse_id = UUID(str(scope["warehouse_ids"][0]))
+        seller_scope, warehouse_scope, empty_scope = self._resolve_read_filters(
+            scope,
+            seller_id=seller_id,
+            warehouse_id=warehouse_id,
+        )
+        if empty_scope:
+            return []
 
         async with transaction_session() as session:
             return await inventory_crud.list_balances(
                 session,
                 seller_id=seller_id,
+                seller_ids=seller_scope,
                 warehouse_id=warehouse_id,
+                warehouse_ids=warehouse_scope,
                 location_id=location_id,
                 product_id=product_id,
                 inventory_state=inventory_state,
@@ -120,22 +156,21 @@ class InventoryController:
         """
         logger.info("Executing InventoryController.list_movements")
         normalized_limit, normalized_offset = normalize_pagination(limit, offset)
-
-        if seller_id is not None:
-            assert_seller_access(scope, str(seller_id))
-        elif scope.get("role") != UserRole.ADMINISTRATOR.value and scope.get("seller_ids"):
-            seller_id = UUID(str(scope["seller_ids"][0]))
-
-        if warehouse_id is not None:
-            assert_warehouse_access(scope, str(warehouse_id))
-        elif scope.get("role") != UserRole.ADMINISTRATOR.value and scope.get("warehouse_ids"):
-            warehouse_id = UUID(str(scope["warehouse_ids"][0]))
+        seller_scope, warehouse_scope, empty_scope = self._resolve_read_filters(
+            scope,
+            seller_id=seller_id,
+            warehouse_id=warehouse_id,
+        )
+        if empty_scope:
+            return []
 
         async with transaction_session() as session:
             return await inventory_crud.list_movements(
                 session,
                 seller_id=seller_id,
+                seller_ids=seller_scope,
                 warehouse_id=warehouse_id,
+                warehouse_ids=warehouse_scope,
                 product_id=product_id,
                 movement_type=movement_type,
                 source_id=source_id,

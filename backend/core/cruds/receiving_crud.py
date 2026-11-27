@@ -148,6 +148,7 @@ async def list_receipts(
     seller_id: UUID | None = None,
     seller_ids: Sequence[UUID] | None = None,
     warehouse_id: UUID | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
     status: str | None = None,
     limit: int = 50,
     offset: int = 0,
@@ -184,6 +185,8 @@ async def list_receipts(
         stmt = stmt.where(Receipt.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(Receipt.warehouse_id == warehouse_id)
+    elif warehouse_ids is not None:
+        stmt = stmt.where(Receipt.warehouse_id.in_(warehouse_ids))
     if status is not None:
         stmt = stmt.where(Receipt.status == status)
 

@@ -12,7 +12,11 @@ from uuid import UUID
 from fastapi import HTTPException, status
 
 from common.logger import get_logger
-from common.warehouse_scope import assert_seller_access, assert_warehouse_access, require_roles
+from common.warehouse_scope import (
+    assert_scoped_record_access,
+    assert_warehouse_access,
+    require_roles,
+)
 from core.constants import (
     AuditActionType,
     InventoryMovementType,
@@ -20,6 +24,8 @@ from core.constants import (
     OrderStatus,
     OutboxEventType,
     PickTaskStatus,
+    ReservationStatus,
+    ShipmentStatus,
     UserRole,
 )
 from core.cruds import audit_crud, fulfillment_crud, inventory_crud, order_crud, outbox_crud
@@ -191,6 +197,8 @@ class FulfillmentController:
             UserRole.RECEIVER.value,
         }:
             warehouse_scope = [UUID(str(value)) for value in scope.get("warehouse_ids", [])]
+            if not warehouse_scope:
+                return []
 
         async with transaction_session() as session:
             tasks = await fulfillment_crud.list_pick_tasks(
@@ -258,53 +266,109 @@ class FulfillmentController:
             now = datetime.now(UTC)
             has_short_pick = False
             line_map = {line.id: line for line in task.lines}
+            submitted_lines = completion_data.get("lines") or []
+            if not submitted_lines:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="At least one pick task line result is required",
+                )
 
-            for line_item in completion_data["lines"]:
+            order_line_map = {ol.id: ol for ol in order.lines}
+            seen_line_ids: set[UUID] = set()
+            validated_items: list[tuple[PickTaskLine, Decimal, Decimal, Any]] = []
+
+            for line_item in submitted_lines:
                 line_id = UUID(str(line_item["pick_task_line_id"]))
+                if line_id in seen_line_ids:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Duplicate pick task line {line_id} in completion payload",
+                    )
+                seen_line_ids.add(line_id)
+
                 picked_qty = Decimal(str(line_item["picked_quantity"]))
                 short_qty = Decimal(str(line_item.get("short_quantity", "0.00")))
+                if picked_qty < Decimal("0.00") or short_qty < Decimal("0.00"):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Picked and short quantities must be non-negative",
+                    )
 
                 task_line = line_map.get(line_id)
                 if task_line is None:
-                    continue
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Pick task line {line_id} does not belong to "
+                            f"pick task {pick_task_id}"
+                        ),
+                    )
+                if picked_qty + short_qty != task_line.requested_quantity:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Picked ({picked_qty}) + short ({short_qty}) must equal "
+                            f"requested ({task_line.requested_quantity}) for line {line_id}"
+                        ),
+                    )
+                ol = order_line_map.get(task_line.order_line_id)
+                if ol is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Order line {task_line.order_line_id} not found on "
+                            f"order {order.id}"
+                        ),
+                    )
+                if short_qty > ol.reserved_quantity:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Short quantity ({short_qty}) exceeds reserved quantity "
+                            f"({ol.reserved_quantity}) for line {line_id}"
+                        ),
+                    )
+                validated_items.append((task_line, picked_qty, short_qty, ol))
 
+            for task_line, picked_qty, short_qty, ol in validated_items:
                 task_line.picked_quantity = picked_qty
                 task_line.short_quantity = short_qty
+                ol.picked_quantity += picked_qty
+                if short_qty > Decimal("0.00"):
+                    has_short_pick = True
+                    ol.reserved_quantity -= short_qty
+                    ol.backordered_quantity += short_qty
+                    await inventory_crud.apply_state_transfer(
+                        session,
+                        seller_id=order.seller_id,
+                        product_id=ol.product_id,
+                        from_warehouse_id=order.warehouse_id,
+                        from_location_id=task_line.location_id,
+                        to_location_id=task_line.location_id,
+                        from_state=InventoryState.RESERVED.value,
+                        to_state=InventoryState.QUARANTINED.value,
+                        quantity=short_qty,
+                        movement_type=InventoryMovementType.SHORT_PICK_CORRECTION.value,
+                        source_type="SHORT_PICK",
+                        source_id=task.id,
+                        source_line_id=task_line.id,
+                        idempotency_prefix=f"SHORT-{task.id}-{task_line.id}",
+                        reason_code="SHORT_PICK_MISSING_STOCK",
+                        reason_text=(
+                            "Physical item missing from bin during picking; "
+                            "moved to quarantine for cycle count"
+                        ),
+                        actor_user_id=actor_id,
+                    )
 
-                # Find matching order line
-                for ol in order.lines:
-                    if ol.id == task_line.order_line_id:
-                        ol.picked_quantity += picked_qty
-                        if short_qty > Decimal("0.00"):
-                            has_short_pick = True
-                            ol.reserved_quantity -= short_qty
-                            ol.backordered_quantity += short_qty
-                            await inventory_crud.apply_state_transfer(
-                                session,
-                                seller_id=order.seller_id,
-                                product_id=ol.product_id,
-                                from_warehouse_id=order.warehouse_id,
-                                from_location_id=task_line.location_id,
-                                to_location_id=task_line.location_id,
-                                from_state=InventoryState.RESERVED.value,
-                                to_state=InventoryState.QUARANTINED.value,
-                                quantity=short_qty,
-                                movement_type=InventoryMovementType.SHORT_PICK_CORRECTION.value,
-                                source_type="SHORT_PICK",
-                                source_id=task.id,
-                                source_line_id=task_line.id,
-                                idempotency_prefix=f"SHORT-{task.id}-{task_line.id}",
-                                reason_code="SHORT_PICK_MISSING_STOCK",
-                                reason_text=(
-                                    "Physical item missing from bin during picking; "
-                                    "moved to quarantine for cycle count"
-                                ),
-                                actor_user_id=actor_id,
-                            )
-
+            total_reserved = sum((ol.reserved_quantity for ol in order.lines), Decimal("0.00"))
             if has_short_pick:
                 task.status = PickTaskStatus.SHORT_PICK_EXCEPTION.value
-                order.status = OrderStatus.PARTIALLY_RESERVED.value
+                order.status = (
+                    OrderStatus.PARTIALLY_RESERVED.value
+                    if total_reserved > Decimal("0.00")
+                    else OrderStatus.BACKORDERED.value
+                )
             else:
                 task.status = PickTaskStatus.COMPLETED.value
                 order.status = OrderStatus.PACKED.value
@@ -389,6 +453,33 @@ class FulfillmentController:
                     detail=f"Cannot ship order in {order.status} state",
                 )
 
+            existing_shipments = await fulfillment_crud.list_shipments(
+                session, order_id=order.id, limit=10
+            )
+            if any(s.status != ShipmentStatus.CANCELLED.value for s in existing_shipments):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="An active shipment already exists for this order",
+                )
+
+            line_ship_quantities: list[tuple[Any, Decimal]] = []
+            total_ship_qty = Decimal("0.00")
+            for line in order.lines:
+                raw_ship_qty = (
+                    line.picked_quantity
+                    if line.picked_quantity > Decimal("0.00")
+                    else line.reserved_quantity
+                )
+                ship_qty = min(raw_ship_qty, line.reserved_quantity)
+                line_ship_quantities.append((line, ship_qty))
+                total_ship_qty += ship_qty
+
+            if total_ship_qty <= Decimal("0.00"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Order has no reserved inventory available to ship",
+                )
+
             now = datetime.now(UTC)
 
             shipment = Shipment(
@@ -433,12 +524,7 @@ class FulfillmentController:
                 )
 
             # Post SHIPPED inventory movements for each order line item
-            for line in order.lines:
-                ship_qty = (
-                    line.picked_quantity
-                    if line.picked_quantity > Decimal("0.00")
-                    else line.reserved_quantity
-                )
+            for line, ship_qty in line_ship_quantities:
                 if ship_qty > Decimal("0.00"):
                     await inventory_crud.apply_state_transfer(
                         session,
@@ -456,9 +542,23 @@ class FulfillmentController:
                         actor_user_id=actor_id,
                     )
                     line.shipped_quantity += ship_qty
-                    line.reserved_quantity = Decimal("0.00")
+                    line.reserved_quantity = max(
+                        Decimal("0.00"), line.reserved_quantity - ship_qty
+                    )
+                    if line.reserved_quantity == Decimal("0.00"):
+                        for res in getattr(line, "reservations", []) or []:
+                            if res.status == ReservationStatus.ACTIVE.value:
+                                res.status = ReservationStatus.FULFILLED.value
 
-            order.status = OrderStatus.SHIPPED.value
+            fully_shipped = all(
+                (line.shipped_quantity + line.cancelled_quantity) >= line.ordered_quantity
+                for line in order.lines
+            )
+            order.status = (
+                OrderStatus.SHIPPED.value
+                if fully_shipped
+                else OrderStatus.PARTIALLY_SHIPPED.value
+            )
             order.updated_at = now
 
             saved_shipment = await fulfillment_crud.create_shipment(session, shipment)
@@ -527,9 +627,11 @@ class FulfillmentController:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="Shipment order not found",
                 )
-            assert_seller_access(scope, str(order.seller_id))
-            if scope.get("role") != UserRole.SELLER.value:
-                assert_warehouse_access(scope, str(shipment.warehouse_id))
+            assert_scoped_record_access(
+                scope,
+                seller_id=order.seller_id,
+                warehouse_id=shipment.warehouse_id,
+            )
             return shipment
 
     async def list_shipments(
@@ -560,12 +662,16 @@ class FulfillmentController:
         warehouse_scope: list[UUID] | None = None
         if scope.get("role") == UserRole.SELLER.value:
             seller_scope = [UUID(str(value)) for value in scope.get("seller_ids", [])]
+            if not seller_scope:
+                return []
         elif warehouse_id is None and scope.get("role") in {
             UserRole.PICKER_PACKER.value,
             UserRole.WAREHOUSE_MANAGER.value,
             UserRole.RECEIVER.value,
         }:
             warehouse_scope = [UUID(str(value)) for value in scope.get("warehouse_ids", [])]
+            if not warehouse_scope:
+                return []
 
         async with transaction_session() as session:
             if order_id is not None:
@@ -574,9 +680,11 @@ class FulfillmentController:
                     raise HTTPException(
                         status_code=status.HTTP_404_NOT_FOUND, detail="Order not found"
                     )
-                assert_seller_access(scope, str(order.seller_id))
-                if scope.get("role") != UserRole.SELLER.value:
-                    assert_warehouse_access(scope, str(order.warehouse_id))
+                assert_scoped_record_access(
+                    scope,
+                    seller_id=order.seller_id,
+                    warehouse_id=order.warehouse_id,
+                )
             shipments = await fulfillment_crud.list_shipments(
                 session,
                 order_id=order_id,

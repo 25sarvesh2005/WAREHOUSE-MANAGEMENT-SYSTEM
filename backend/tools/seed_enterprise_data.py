@@ -22,7 +22,20 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from common.auth import hash_password
-from core.constants import BusinessStatus, UserRole, UserStatus
+from core.constants import (
+    BusinessStatus,
+    InventoryMovementType,
+    InventoryState,
+    OrderStatus,
+    PickTaskStatus,
+    ReceiptSourceType,
+    ReceiptStatus,
+    ReturnStatus,
+    TransferStatus,
+    UserRole,
+    UserStatus,
+    WarehouseLocationType,
+)
 from core.database.database import connect_to_database, transaction_session
 from core.models.catalog_model import Product, ProductIdentifier, WarehouseLocation
 from core.models.fulfillment_model import PickTask, PickTaskLine, Shipment
@@ -106,7 +119,11 @@ async def seed_enterprise_data():
                 loc = WarehouseLocation(
                     warehouse_id=wh.id,
                     code=f"{code}-{loc_name}",
-                    location_type="STORAGE" if "DOCK" not in loc_name else "DOCK",
+                    location_type=(
+                        WarehouseLocationType.STORAGE.value
+                        if "DOCK" not in loc_name
+                        else WarehouseLocationType.RECEIVING.value
+                    ),
                     status="ACTIVE",
                 )
                 session.add(loc)
@@ -432,7 +449,11 @@ async def seed_enterprise_data():
                 location_id=loc.id if loc else None,
                 inventory_state=state,
                 quantity_delta=qty,
-                movement_type="INBOUND_RECEIPT" if state == "AVAILABLE" else "STATE_TRANSFER",
+                movement_type=(
+                    InventoryMovementType.RECEIPT.value
+                    if state == InventoryState.AVAILABLE.value
+                    else InventoryMovementType.ADJUSTMENT.value
+                ),
                 source_type="INITIAL_SEED",
                 source_id=uuid.uuid4(),
                 idempotency_key=f"SEED-{sku}-{wh_code}-{state}",
@@ -465,7 +486,7 @@ async def seed_enterprise_data():
                 "num": "ORD-2026-1002",
                 "seller": "SL-NORD",
                 "wh": "CMH",
-                "status": "ALLOCATED",
+                "status": OrderStatus.RESERVED.value,
                 "customer": "Sarah Jenkins",
                 "addr": "1204 Elmwood Ave",
                 "city": "Chicago",
@@ -477,7 +498,7 @@ async def seed_enterprise_data():
                 "num": "ORD-2026-1003",
                 "seller": "SL-VITA",
                 "wh": "RNO",
-                "status": "PENDING",
+                "status": OrderStatus.PENDING_RESERVATION.value,
                 "customer": "Marcus Brody",
                 "addr": "554 Pacific Blvd",
                 "city": "Seattle",
@@ -489,7 +510,7 @@ async def seed_enterprise_data():
                 "num": "ORD-2026-1004",
                 "seller": "SL-APEX",
                 "wh": "CMH",
-                "status": "PICKED",
+                "status": OrderStatus.PICKING.value,
                 "customer": "Emily Chen",
                 "addr": "88 Riverside Drive",
                 "city": "New York",
@@ -552,22 +573,40 @@ async def seed_enterprise_data():
                     reserved_quantity=(
                         qty
                         if od["status"]
-                        in ["RESERVED", "ALLOCATED", "PICKED", "PACKED", "SHIPPED"]
+                        in [
+                            OrderStatus.RESERVED.value,
+                            OrderStatus.PICKING.value,
+                            OrderStatus.PACKED.value,
+                            OrderStatus.SHIPPED.value,
+                        ]
                         else Decimal("0.00")
                     ),
                     picked_quantity=(
                         qty
-                        if od["status"] in ["PICKED", "PACKED", "SHIPPED"]
+                        if od["status"]
+                        in [
+                            OrderStatus.PICKING.value,
+                            OrderStatus.PACKED.value,
+                            OrderStatus.SHIPPED.value,
+                        ]
                         else Decimal("0.00")
                     ),
-                    shipped_quantity=qty if od["status"] == "SHIPPED" else Decimal("0.00"),
+                    shipped_quantity=(
+                        qty
+                        if od["status"] == OrderStatus.SHIPPED.value
+                        else Decimal("0.00")
+                    ),
                 )
                 session.add(ol)
                 await session.flush()
                 order_lines_map[od["num"]].append(ol)
 
                 # Add reservation record if reserved
-                if od["status"] in ["RESERVED", "ALLOCATED", "PICKED", "PACKED"]:
+                if od["status"] in [
+                    OrderStatus.RESERVED.value,
+                    OrderStatus.PICKING.value,
+                    OrderStatus.PACKED.value,
+                ]:
                     session.add(InventoryReservation(
                         order_line_id=ol.id,
                         warehouse_id=ord_obj.warehouse_id,
@@ -585,7 +624,7 @@ async def seed_enterprise_data():
             warehouse_id=wh_map["RNO"].id,
             source_type="CARRIER_TRACKING",
             source_reference="1Z8942109823417621",
-            status="COMPLETED",
+            status=PickTaskStatus.COMPLETED.value,
             expected_arrival_at=datetime.now(UTC) - timedelta(days=1),
             actual_arrival_at=datetime.now(UTC) - timedelta(days=1),
             completed_at=datetime.now(UTC) - timedelta(hours=18),
@@ -616,9 +655,9 @@ async def seed_enterprise_data():
             receipt_number="REC-2026-002",
             seller_id=seller_map["SL-VITA"].id,
             warehouse_id=wh_map["CMH"].id,
-            source_type="SELLER_DROP_OFF",
+            source_type=ReceiptSourceType.DROP_OFF_TICKET.value,
             source_reference="BOL-2026-8812",
-            status="DRAFT",
+            status=ReceiptStatus.DRAFT.value,
             expected_arrival_at=datetime.now(UTC),
             actual_arrival_at=datetime.now(UTC) - timedelta(hours=2),
             started_by_user_id=user_map["receiver@whitfield.local"].id,
@@ -662,7 +701,7 @@ async def seed_enterprise_data():
             seller_id=seller_map["SL-NORD"].id,
             origin_warehouse_id=wh_map["CMH"].id,
             destination_warehouse_id=wh_map["RNO"].id,
-            status="DRAFT",
+            status=TransferStatus.PENDING_APPROVAL.value,
             created_by_user_id=user_map["manager@whitfield.local"].id,
             notes="Draft transfer for seasonal winter outerwear",
         )
@@ -684,7 +723,7 @@ async def seed_enterprise_data():
             seller_id=seller_map["SL-NORD"].id,
             warehouse_id=wh_map["CMH"].id,
             inbound_tracking_number="1Z999AA10987654321",
-            status="COMPLETED",
+            status=PickTaskStatus.COMPLETED.value,
         )
         session.add(ret1)
         await session.flush()
@@ -704,7 +743,7 @@ async def seed_enterprise_data():
             seller_id=seller_map["SL-APEX"].id,
             warehouse_id=wh_map["RNO"].id,
             inbound_tracking_number="9400111899562537482910",
-            status="INSPECTED",
+            status=ReturnStatus.INSPECTION.value,
         )
         session.add(ret2)
         await session.flush()
@@ -725,7 +764,7 @@ async def seed_enterprise_data():
             order_id=ord_picked.id,
             warehouse_id=ord_picked.warehouse_id,
             assigned_user_id=user_map["picker@whitfield.local"].id,
-            status="COMPLETED",
+            status=PickTaskStatus.COMPLETED.value,
             priority=1,
             completed_at=datetime.now(UTC) - timedelta(hours=2),
         )

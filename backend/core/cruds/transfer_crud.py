@@ -112,6 +112,7 @@ async def list_transfers(
     seller_ids: Sequence[UUID] | None = None,
     origin_warehouse_id: UUID | None = None,
     destination_warehouse_id: UUID | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
     status: str | None = None,
     limit: int = 50,
     offset: int = 0,
@@ -164,6 +165,13 @@ async def list_transfers(
         count_stmt = count_stmt.where(
             Transfer.destination_warehouse_id == destination_warehouse_id
         )
+    if warehouse_ids is not None:
+        wh_pred = or_(
+            Transfer.origin_warehouse_id.in_(warehouse_ids),
+            Transfer.destination_warehouse_id.in_(warehouse_ids),
+        )
+        stmt = stmt.where(wh_pred)
+        count_stmt = count_stmt.where(wh_pred)
     if status is not None:
         stmt = stmt.where(Transfer.status == status)
         count_stmt = count_stmt.where(Transfer.status == status)

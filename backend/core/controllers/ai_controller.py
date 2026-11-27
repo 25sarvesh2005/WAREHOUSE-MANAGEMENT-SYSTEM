@@ -399,6 +399,7 @@ class AIController:
             )
             evidence = await self._lookup_operational_status(
                 session,
+                scope,
                 record_type=record_type,
                 request=request,
                 seller_id=seller_id,
@@ -980,7 +981,7 @@ class AIController:
             draft_id = draft_action.id
             interaction_id = interaction.id
 
-        references = []
+        references: list[dict[str, object]] = []
         if request.target_record_type and request.target_record_id:
             references.append(
                 {
@@ -1394,6 +1395,7 @@ class AIController:
     async def _lookup_operational_status(
         self,
         session: AsyncSession,
+        scope: dict[str, Any],
         *,
         record_type: str,
         request: AIOperationalStatusRequest,
@@ -1405,6 +1407,7 @@ class AIController:
 
         Args:
             session: Transaction-scoped SQLAlchemy async session.
+            scope: Authenticated requester scope.
             record_type: Operational record type.
             request: Validated status request.
             seller_id: Optional resolved seller filter.
@@ -1416,22 +1419,58 @@ class AIController:
         Raises:
             HTTPException: If record_type is unsupported.
         """
-        lookup_args = {
-            "record_id": request.record_id,
-            "reference_number": request.reference_number,
-            "seller_id": seller_id,
-            "warehouse_id": warehouse_id,
-        }
+        seller_ids = self._allowed_seller_ids(scope) if seller_id is None else None
+        warehouse_ids = self._allowed_warehouse_ids(scope) if warehouse_id is None else None
         if record_type == "order":
-            return await lookup_order_status(session, **lookup_args)
+            return await lookup_order_status(
+                session,
+                record_id=request.record_id,
+                reference_number=request.reference_number,
+                seller_id=seller_id,
+                warehouse_id=warehouse_id,
+                seller_ids=seller_ids,
+                warehouse_ids=warehouse_ids,
+            )
         if record_type == "receipt":
-            return await lookup_receipt_status(session, **lookup_args)
+            return await lookup_receipt_status(
+                session,
+                record_id=request.record_id,
+                reference_number=request.reference_number,
+                seller_id=seller_id,
+                warehouse_id=warehouse_id,
+                seller_ids=seller_ids,
+                warehouse_ids=warehouse_ids,
+            )
         if record_type == "transfer":
-            return await lookup_transfer_status(session, **lookup_args)
+            return await lookup_transfer_status(
+                session,
+                record_id=request.record_id,
+                reference_number=request.reference_number,
+                seller_id=seller_id,
+                warehouse_id=warehouse_id,
+                seller_ids=seller_ids,
+                warehouse_ids=warehouse_ids,
+            )
         if record_type == "shipment":
-            return await lookup_shipment_status(session, **lookup_args)
+            return await lookup_shipment_status(
+                session,
+                record_id=request.record_id,
+                reference_number=request.reference_number,
+                seller_id=seller_id,
+                warehouse_id=warehouse_id,
+                seller_ids=seller_ids,
+                warehouse_ids=warehouse_ids,
+            )
         if record_type == "return":
-            return await lookup_return_status(session, **lookup_args)
+            return await lookup_return_status(
+                session,
+                record_id=request.record_id,
+                reference_number=request.reference_number,
+                seller_id=seller_id,
+                warehouse_id=warehouse_id,
+                seller_ids=seller_ids,
+                warehouse_ids=warehouse_ids,
+            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="AI status tool not found",
@@ -1804,6 +1843,8 @@ class AIController:
         if scope.get("role") == UserRole.ADMINISTRATOR.value:
             return None
         seller_ids = [UUID(str(value)) for value in scope.get("seller_ids", [])]
+        if scope.get("role") == UserRole.SELLER.value:
+            return seller_ids
         return seller_ids or None
 
     def _allowed_warehouse_ids(self, scope: dict[str, Any]) -> list[UUID] | None:
@@ -1822,6 +1863,12 @@ class AIController:
         if scope.get("role") == UserRole.ADMINISTRATOR.value:
             return None
         warehouse_ids = [UUID(str(value)) for value in scope.get("warehouse_ids", [])]
+        if scope.get("role") in {
+            UserRole.WAREHOUSE_MANAGER.value,
+            UserRole.RECEIVER.value,
+            UserRole.PICKER_PACKER.value,
+        }:
+            return warehouse_ids
         return warehouse_ids or None
 
     def _permission_scope_metadata(
@@ -2007,7 +2054,7 @@ class AIController:
         Raises:
             None.
         """
-        references = [
+        references: list[dict[str, object]] = [
             {
                 "record_type": f"{evidence.record_type}s",
                 "record_id": str(evidence.record_id),

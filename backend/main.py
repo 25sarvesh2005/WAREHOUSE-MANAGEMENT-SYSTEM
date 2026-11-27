@@ -31,21 +31,17 @@ Raises:
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-
-load_dotenv()
-
-import asyncio
-import time
-from datetime import UTC, datetime
-
 from sqlalchemy import text
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from common.logger import get_logger
 from common.request_id import RequestIDMiddleware
@@ -64,6 +60,9 @@ from core.jobs.receipt_aging_job import check_aging_receipts
 from core.jobs.reservation_expiry_job import release_expired_reservations
 from core.jobs.return_aging_job import check_aging_returns
 from core.jobs.transfer_delay_job import check_delayed_transfers
+from mcp_server.server import mcp_router
+
+load_dotenv()
 
 logger = get_logger(__name__)
 
@@ -252,8 +251,6 @@ app.add_middleware(
 # RequestIDMiddleware runs inside CORS: reads/generates X-Request-ID, sets
 # request.state.request_id and REQUEST_ID_CTX_VAR for log correlation.
 app.add_middleware(RequestIDMiddleware)
-
-from mcp_server.server import mcp_router
 
 app.include_router(api_router)
 app.include_router(mcp_router)

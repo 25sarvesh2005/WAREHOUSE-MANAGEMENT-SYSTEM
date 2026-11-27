@@ -162,3 +162,64 @@ def assert_warehouse_access(scope: dict[str, Any], warehouse_id: str | UUID) -> 
         logger.warning("User %s denied warehouse %s", scope.get("user_id"), normalized_id)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permission denied")
 
+
+def assert_scoped_record_access(
+    scope: dict[str, Any],
+    *,
+    seller_id: str | UUID | None = None,
+    warehouse_id: str | UUID | None = None,
+    warehouse_ids_any: list[str | UUID] | None = None,
+) -> None:
+    """Enforce role-appropriate seller and/or warehouse ownership on a record.
+
+    - Administrators have unrestricted access.
+    - Sellers are authorized by ``seller_ids`` (and any optional warehouse filter
+      if populated in their token).
+    - Warehouse staff (managers, receivers, pickers/packers) are authorized by
+      ``warehouse_ids`` against either ``warehouse_id`` or any facility in
+      ``warehouse_ids_any`` (e.g., transfer origin or destination warehouse).
+    - Other scoped roles must satisfy any supplied ``seller_id`` and warehouse
+      constraints.
+    """
+    role = str(scope.get("role", ""))
+    if role == UserRole.ADMINISTRATOR.value:
+        return
+
+    warehouse_staff_roles = {
+        UserRole.WAREHOUSE_MANAGER.value,
+        UserRole.RECEIVER.value,
+        UserRole.PICKER_PACKER.value,
+    }
+
+    if role == UserRole.SELLER.value:
+        if seller_id is None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permission denied")
+        assert_seller_access(scope, seller_id)
+        return
+
+    if role in warehouse_staff_roles:
+        allowed_wh = set(scope.get("warehouse_ids", []))
+        if warehouse_ids_any is not None:
+            candidate_ids = {str(w) for w in warehouse_ids_any}
+            if not allowed_wh.intersection(candidate_ids):
+                logger.warning(
+                    "User %s denied warehouse set %s", scope.get("user_id"), sorted(candidate_ids)
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN, detail="Permission denied"
+                )
+            return
+        if warehouse_id is None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permission denied")
+        assert_warehouse_access(scope, warehouse_id)
+        return
+
+    if seller_id is not None:
+        assert_seller_access(scope, seller_id)
+    if warehouse_ids_any is not None:
+        allowed_wh = set(scope.get("warehouse_ids", []))
+        if not allowed_wh.intersection({str(w) for w in warehouse_ids_any}):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permission denied")
+    elif warehouse_id is not None:
+        assert_warehouse_access(scope, warehouse_id)
+

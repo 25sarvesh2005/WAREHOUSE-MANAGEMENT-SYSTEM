@@ -162,6 +162,7 @@ class GoogleGenAIProvider:
             Exception: If all candidate models fail.
         """
         from google import genai
+        from google.genai import types as genai_types
 
         client = genai.Client(api_key=self._api_key)
         preferred_model = self._default_model_name
@@ -174,9 +175,11 @@ class GoogleGenAIProvider:
         # Deduplicate while preserving order
         unique_models = list(dict.fromkeys(candidate_models))
 
-        config: dict[str, Any] = {}
+        config: genai_types.GenerateContentConfig | None = None
         if request.system_instruction:
-            config["system_instruction"] = request.system_instruction
+            config = genai_types.GenerateContentConfig(
+                system_instruction=request.system_instruction,
+            )
 
         last_error: Exception | None = None
         for model in unique_models:
@@ -184,7 +187,7 @@ class GoogleGenAIProvider:
                 response = client.models.generate_content(
                     model=model,
                     contents=request.prompt,
-                    config=config or None,
+                    config=config,
                 )
                 text = str(getattr(response, "text", "") or "").strip()
                 if text:

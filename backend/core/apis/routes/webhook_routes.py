@@ -29,11 +29,36 @@ from core.apis.schemas.webhook_schemas import (
     WebhookSubscriptionResponse,
 )
 from core.config.settings import get_settings
+from core.constants import UserRole
 from core.cruds import outbox_crud, webhook_crud
 from core.database.database import transaction_session
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/v1/webhooks", tags=["Webhooks & Integrations"])
+
+_ADMIN_ROLES = {UserRole.ADMINISTRATOR.value, "SUPERADMIN"}
+_WEBHOOK_MANAGEMENT_ROLES = _ADMIN_ROLES | {UserRole.SELLER.value}
+
+
+def _require_webhook_access(scope: dict[str, Any]) -> str:
+    """Restrict webhook management endpoints to Administrators and Sellers."""
+    role = str(scope.get("role", ""))
+    if role not in _WEBHOOK_MANAGEMENT_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only administrators or seller accounts may manage webhooks",
+        )
+    return role
+
+
+def _assert_subscription_ownership(scope: dict[str, Any], tenant_id: str) -> None:
+    """Ensure non-admin callers may only access subscriptions owned by their seller tenant."""
+    role = str(scope.get("role", ""))
+    if role in _ADMIN_ROLES:
+        return
+    caller_tenants = set(scope.get("seller_ids", []))
+    if not caller_tenants or tenant_id not in caller_tenants:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
 
 async def _require_valid_inbound_signature(request: Request) -> str | None:
@@ -77,6 +102,7 @@ async def create_webhook_subscription(
     scope: Annotated[dict[str, Any], Depends(get_warehouse_scope)],
 ) -> WebhookSubscriptionResponse:
     """Register an HTTP/HTTPS endpoint to receive signed transactional outbox events."""
+    role = _require_webhook_access(scope)
     try:
         await ensure_public_https_url(request.url)
     except ValueError as error:
@@ -87,13 +113,13 @@ async def create_webhook_subscription(
 
     secret = request.secret or secrets.token_hex(24)
     seller_ids = scope.get("seller_ids", [])
-    if scope.get("role") == "SELLER":
+    if role == UserRole.SELLER.value:
         if len(seller_ids) != 1:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="A seller webhook must be scoped to exactly one seller account",
             )
-        tenant_id = seller_ids[0]
+        tenant_id = str(seller_ids[0])
     else:
         tenant_id = "GLOBAL"
 
@@ -118,21 +144,22 @@ async def list_webhook_subscriptions(
     scope: Annotated[dict[str, Any], Depends(get_warehouse_scope)],
 ) -> list[WebhookSubscriptionResponse]:
     """List webhook destinations visible to the caller's tenancy or all for admin."""
-    role = scope.get("role", "")
-    seller_ids = scope.get("seller_ids", [])
+    role = _require_webhook_access(scope)
+    seller_ids = [str(s) for s in scope.get("seller_ids", [])]
 
     async with transaction_session() as session:
-        if role in ("ADMINISTRATOR", "SUPERADMIN"):
+        if role in _ADMIN_ROLES:
             subs = await webhook_crud.list_subscriptions(session, tenant_id="ALL")
         else:
-            subscriptions_by_id = {}
-            for seller_id in seller_ids:
-                for sub in await webhook_crud.list_subscriptions(session, tenant_id=seller_id):
-                    subscriptions_by_id[sub.id] = sub
-            if not seller_ids:
-                for sub in await webhook_crud.list_subscriptions(session, tenant_id="GLOBAL"):
-                    subscriptions_by_id[sub.id] = sub
-            subs = list(subscriptions_by_id.values())
+            subs = (
+                await webhook_crud.list_subscriptions(
+                    session,
+                    tenant_ids=seller_ids,
+                    include_global=False,
+                )
+                if seller_ids
+                else []
+            )
         return [
             WebhookSubscriptionResponse.model_validate(s).model_copy(update={"secret": None})
             for s in subs
@@ -150,6 +177,7 @@ async def delete_webhook_subscription(
     scope: Annotated[dict[str, Any], Depends(get_warehouse_scope)],
 ) -> Response:
     """Delete a registered webhook endpoint."""
+    _require_webhook_access(scope)
     async with transaction_session() as session:
         sub = await webhook_crud.get_subscription(session, subscription_id)
         if not sub:
@@ -158,11 +186,7 @@ async def delete_webhook_subscription(
                 detail="Subscription not found",
             )
 
-        role = scope.get("role", "")
-        if role not in ("ADMINISTRATOR", "SUPERADMIN"):
-            caller_tenants = set(scope.get("seller_ids", []))
-            if sub.tenant_id not in caller_tenants:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+        _assert_subscription_ownership(scope, sub.tenant_id)
 
         await webhook_crud.delete_subscription(session, subscription_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -174,17 +198,38 @@ async def delete_webhook_subscription(
     summary="List recent webhook delivery attempts",
 )
 async def list_webhook_deliveries(
+    scope: Annotated[dict[str, Any], Depends(get_warehouse_scope)],
     subscription_id: UUID | None = Query(None),
     limit: int = Query(50, ge=1, le=100),
-    scope: Annotated[dict[str, Any], Depends(get_warehouse_scope)] = None,
 ) -> list[WebhookDeliveryResponse]:
     """Retrieve audit log of outbound webhook delivery attempts."""
+    role = _require_webhook_access(scope)
+    seller_ids = [str(s) for s in scope.get("seller_ids", [])]
+
     async with transaction_session() as session:
-        deliveries = await webhook_crud.list_deliveries(
-            session,
-            subscription_id=subscription_id,
-            limit=limit,
-        )
+        if role not in _ADMIN_ROLES:
+            if not seller_ids:
+                return []
+            if subscription_id is not None:
+                sub = await webhook_crud.get_subscription(session, subscription_id)
+                if not sub:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Subscription not found",
+                    )
+                _assert_subscription_ownership(scope, sub.tenant_id)
+            deliveries = await webhook_crud.list_deliveries(
+                session,
+                subscription_id=subscription_id,
+                tenant_ids=seller_ids,
+                limit=limit,
+            )
+        else:
+            deliveries = await webhook_crud.list_deliveries(
+                session,
+                subscription_id=subscription_id,
+                limit=limit,
+            )
         return [WebhookDeliveryResponse.model_validate(d) for d in deliveries]
 
 
@@ -198,6 +243,7 @@ async def test_webhook_subscription(
     scope: Annotated[dict[str, Any], Depends(get_warehouse_scope)],
 ) -> WebhookDeliveryResponse:
     """Dispatch an immediate test ping event to verify connectivity and signature handling."""
+    _require_webhook_access(scope)
     async with transaction_session() as session:
         sub = await webhook_crud.get_subscription(session, subscription_id)
         if not sub:
@@ -205,6 +251,7 @@ async def test_webhook_subscription(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Subscription not found",
             )
+        _assert_subscription_ownership(scope, sub.tenant_id)
 
         test_payload = {
             "test": True,

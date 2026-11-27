@@ -117,6 +117,7 @@ async def list_returns(
     seller_id: UUID | None = None,
     seller_ids: Sequence[UUID] | None = None,
     warehouse_id: UUID | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
     status: str | None = None,
     limit: int = 50,
     offset: int = 0,
@@ -167,6 +168,9 @@ async def list_returns(
     if warehouse_id is not None:
         stmt = stmt.where(Return.warehouse_id == warehouse_id)
         count_stmt = count_stmt.where(Return.warehouse_id == warehouse_id)
+    elif warehouse_ids is not None:
+        stmt = stmt.where(Return.warehouse_id.in_(warehouse_ids))
+        count_stmt = count_stmt.where(Return.warehouse_id.in_(warehouse_ids))
     if status is not None:
         stmt = stmt.where(Return.status == status)
         count_stmt = count_stmt.where(Return.status == status)

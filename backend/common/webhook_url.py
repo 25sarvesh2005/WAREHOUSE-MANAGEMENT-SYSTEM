@@ -51,7 +51,7 @@ async def ensure_public_https_url(url: str) -> PublicHttpsDestination:
             )
         except OSError as error:
             raise ValueError("Webhook destination hostname could not be resolved") from error
-        addresses = {record[4][0] for record in records}
+        addresses = {str(record[4][0]) for record in records}
     else:
         addresses = {str(literal_ip)}
 

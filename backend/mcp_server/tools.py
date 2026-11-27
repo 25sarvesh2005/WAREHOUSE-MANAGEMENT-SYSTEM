@@ -10,11 +10,40 @@ from uuid import UUID
 from pydantic import Field
 
 from common.logger import get_logger
+from core.constants import UserRole
 from core.database.database import transaction_session
 from core.services.ai import read_tools
 from mcp_server.context import RequesterContext
 
 logger = get_logger(__name__)
+
+
+def _resolve_mcp_scope(
+    requester: RequesterContext,
+) -> tuple[list[UUID] | None, list[UUID] | None, bool]:
+    """Return ``(seller_ids, warehouse_ids, is_empty_fail_closed)`` for MCP calls."""
+    role = str(requester.role)
+    seller_scope: list[UUID] | None = (
+        requester.seller_ids if not requester.seller_id and requester.seller_ids else None
+    )
+    warehouse_scope: list[UUID] | None = (
+        requester.warehouse_ids if not requester.warehouse_id and requester.warehouse_ids else None
+    )
+    if role == UserRole.SELLER.value:
+        if requester.seller_id is None and not requester.seller_ids:
+            return [], warehouse_scope, True
+        if requester.seller_id is None:
+            seller_scope = requester.seller_ids
+    if role in {
+        UserRole.WAREHOUSE_MANAGER.value,
+        UserRole.RECEIVER.value,
+        UserRole.PICKER_PACKER.value,
+    }:
+        if requester.warehouse_id is None and not requester.warehouse_ids:
+            return seller_scope, [], True
+        if requester.warehouse_id is None:
+            warehouse_scope = requester.warehouse_ids
+    return seller_scope, warehouse_scope, False
 
 
 class MCPToolError(RuntimeError):
@@ -70,15 +99,18 @@ async def tool_inventory_lookup(
     Returns available quantities grouped by warehouse, scoped by caller tenant permissions.
     """
     logger.info("MCP tool: inventory_lookup sku=%s caller=%s", sku, requester.email)
+    seller_scope, warehouse_scope, empty_scope = _resolve_mcp_scope(requester)
+    if empty_scope:
+        return []
     try:
         async with transaction_session() as session:
             rows = await read_tools.lookup_available_inventory(
                 session,
                 sku=sku,
                 seller_id=requester.seller_id,
-                seller_ids=requester.seller_ids if not requester.seller_id else None,
+                seller_ids=seller_scope,
                 warehouse_id=requester.warehouse_id,
-                warehouse_ids=requester.warehouse_ids if not requester.warehouse_id else None,
+                warehouse_ids=warehouse_scope,
             )
             return [
                 {
@@ -115,15 +147,18 @@ async def tool_ledger_explanation(
         limit,
         requester.email,
     )
+    seller_scope, warehouse_scope, empty_scope = _resolve_mcp_scope(requester)
+    if empty_scope:
+        return []
     try:
         async with transaction_session() as session:
             rows = await read_tools.lookup_recent_ledger_movements(
                 session,
                 sku=sku,
                 seller_id=requester.seller_id,
-                seller_ids=requester.seller_ids if not requester.seller_id else None,
+                seller_ids=seller_scope,
                 warehouse_id=requester.warehouse_id,
-                warehouse_ids=requester.warehouse_ids if not requester.warehouse_id else None,
+                warehouse_ids=warehouse_scope,
                 limit=limit,
             )
             return [
@@ -165,6 +200,9 @@ async def tool_order_status(
 
     order_uuid = UUID(order_id) if order_id else None
     logger.info("MCP tool: order_status ref=%s id=%s", reference_number, order_id)
+    seller_scope, warehouse_scope, empty_scope = _resolve_mcp_scope(requester)
+    if empty_scope:
+        return None
     try:
         async with transaction_session() as session:
             evidence = await read_tools.lookup_order_status(
@@ -172,7 +210,9 @@ async def tool_order_status(
                 record_id=order_uuid,
                 reference_number=reference_number,
                 seller_id=requester.seller_id,
+                seller_ids=seller_scope,
                 warehouse_id=requester.warehouse_id,
+                warehouse_ids=warehouse_scope,
             )
             if not evidence:
                 return None
@@ -204,6 +244,9 @@ async def tool_receipt_status(
 
     rcv_uuid = UUID(receipt_id) if receipt_id else None
     logger.info("MCP tool: receipt_status num=%s id=%s", receipt_number, receipt_id)
+    seller_scope, warehouse_scope, empty_scope = _resolve_mcp_scope(requester)
+    if empty_scope:
+        return None
     try:
         async with transaction_session() as session:
             evidence = await read_tools.lookup_receipt_status(
@@ -211,7 +254,9 @@ async def tool_receipt_status(
                 record_id=rcv_uuid,
                 reference_number=receipt_number,
                 seller_id=requester.seller_id,
+                seller_ids=seller_scope,
                 warehouse_id=requester.warehouse_id,
+                warehouse_ids=warehouse_scope,
             )
             if not evidence:
                 return None
@@ -246,6 +291,9 @@ async def tool_transfer_status(
 
     trf_uuid = UUID(transfer_id) if transfer_id else None
     logger.info("MCP tool: transfer_status num=%s id=%s", transfer_number, transfer_id)
+    seller_scope, warehouse_scope, empty_scope = _resolve_mcp_scope(requester)
+    if empty_scope:
+        return None
     try:
         async with transaction_session() as session:
             evidence = await read_tools.lookup_transfer_status(
@@ -253,7 +301,9 @@ async def tool_transfer_status(
                 record_id=trf_uuid,
                 reference_number=transfer_number,
                 seller_id=requester.seller_id,
+                seller_ids=seller_scope,
                 warehouse_id=requester.warehouse_id,
+                warehouse_ids=warehouse_scope,
             )
             if not evidence:
                 return None
@@ -285,6 +335,9 @@ async def tool_shipment_status(
 
     shp_uuid = UUID(shipment_id) if shipment_id else None
     logger.info("MCP tool: shipment_status trk=%s id=%s", tracking_number, shipment_id)
+    seller_scope, warehouse_scope, empty_scope = _resolve_mcp_scope(requester)
+    if empty_scope:
+        return None
     try:
         async with transaction_session() as session:
             evidence = await read_tools.lookup_shipment_status(
@@ -292,7 +345,9 @@ async def tool_shipment_status(
                 record_id=shp_uuid,
                 reference_number=tracking_number,
                 seller_id=requester.seller_id,
+                seller_ids=seller_scope,
                 warehouse_id=requester.warehouse_id,
+                warehouse_ids=warehouse_scope,
             )
             if not evidence:
                 return None
@@ -324,6 +379,9 @@ async def tool_return_status(
 
     ret_uuid = UUID(return_id) if return_id else None
     logger.info("MCP tool: return_status num=%s id=%s", return_number, return_id)
+    seller_scope, warehouse_scope, empty_scope = _resolve_mcp_scope(requester)
+    if empty_scope:
+        return None
     try:
         async with transaction_session() as session:
             evidence = await read_tools.lookup_return_status(
@@ -331,7 +389,9 @@ async def tool_return_status(
                 record_id=ret_uuid,
                 reference_number=return_number,
                 seller_id=requester.seller_id,
+                seller_ids=seller_scope,
                 warehouse_id=requester.warehouse_id,
+                warehouse_ids=warehouse_scope,
             )
             if not evidence:
                 return None
@@ -357,14 +417,25 @@ async def tool_exception_listing(
     Query operational exception records across warehouse subsystems.
     """
     logger.info("MCP tool: exception_listing caller=%s", requester.email)
+    seller_scope, warehouse_scope, empty_scope = _resolve_mcp_scope(requester)
+    if empty_scope:
+        return {
+            "total_exceptions": 0,
+            "overdue_receipts": [],
+            "short_pick_exceptions": [],
+            "expired_reservations": [],
+            "transfer_variances": [],
+            "return_inspection_queues": [],
+            "migration_validation_failures": [],
+        }
     try:
         async with transaction_session() as session:
             evidence = await read_tools.lookup_operational_exceptions(
                 session,
                 seller_id=requester.seller_id,
-                seller_ids=requester.seller_ids if not requester.seller_id else None,
+                seller_ids=seller_scope,
                 warehouse_id=requester.warehouse_id,
-                warehouse_ids=requester.warehouse_ids if not requester.warehouse_id else None,
+                warehouse_ids=warehouse_scope,
             )
             return {
                 "total_exceptions": evidence.total_exceptions,

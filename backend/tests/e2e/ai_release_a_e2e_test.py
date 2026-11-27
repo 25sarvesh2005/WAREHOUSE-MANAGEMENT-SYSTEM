@@ -118,7 +118,10 @@ class AIReleaseARunner:
             json={"sku": sku},
         )
         if response.status_code == 503:
-            self.passed_steps.append("Inventory availability endpoint gracefully failed closed (503 unconfigured provider)")
+            self.passed_steps.append(
+                "Inventory availability endpoint gracefully failed closed "
+                "(503 unconfigured provider)"
+            )
             return
         response.raise_for_status()
         payload = response.json()
@@ -142,7 +145,9 @@ class AIReleaseARunner:
             json={"sku": sku, "limit": 5},
         )
         if response.status_code == 503:
-            self.passed_steps.append("Ledger explanation endpoint gracefully failed closed (503 unconfigured provider)")
+            self.passed_steps.append(
+                "Ledger explanation endpoint gracefully failed closed (503 unconfigured provider)"
+            )
             return
         response.raise_for_status()
         payload = response.json()
@@ -172,7 +177,10 @@ class AIReleaseARunner:
                 json={"reference_number": reference_number},
             )
             if response.status_code == 503:
-                self.passed_steps.append(f"Operational status endpoint for {record_type} gracefully failed closed (503 unconfigured provider)")
+                self.passed_steps.append(
+                    f"Operational status endpoint for {record_type} gracefully failed closed "
+                    "(503 unconfigured provider)"
+                )
                 return
             response.raise_for_status()
             payload = response.json()

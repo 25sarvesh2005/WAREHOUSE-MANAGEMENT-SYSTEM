@@ -15,20 +15,6 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 _backend_dir = str(Path(__file__).resolve().parent.parent)
-if _backend_dir not in sys.path:
-    sys.path.insert(0, _backend_dir)
-
-from core.constants import BusinessStatus, InventoryState, OrderStatus, UserRole
-from core.controllers.order_controller import order_controller
-from core.cruds import inventory_crud
-from core.database.database import (
-    close_database_connection,
-    connect_to_database,
-    transaction_session,
-)
-from core.models.catalog_model import Product
-from core.models.identity_model import Seller, User, Warehouse
-from core.models.inventory_model import InventoryBalance
 
 
 async def run_reservation_load_test(
@@ -36,6 +22,23 @@ async def run_reservation_load_test(
     total_orders: int = 50,
     initial_stock: int = 30,
 ) -> dict[str, object]:
+    """
+    Run concurrent reservation attempts against limited stock.
+    """
+    if _backend_dir not in sys.path:
+        sys.path.insert(0, _backend_dir)
+
+    from core.constants import BusinessStatus, InventoryState, OrderStatus, UserRole
+    from core.controllers.order_controller import order_controller
+    from core.cruds import inventory_crud
+    from core.database.database import (
+        close_database_connection,
+        connect_to_database,
+        transaction_session,
+    )
+    from core.models.catalog_model import Product
+    from core.models.identity_model import Seller, User, Warehouse
+    from core.models.inventory_model import InventoryBalance
     """
     Run concurrent reservation attempts against limited stock.
 
@@ -192,7 +195,7 @@ async def run_reservation_load_test(
     p99 = sorted_lats[min(len(sorted_lats) - 1, int(len(sorted_lats) * 0.99))]
     throughput_rps = round(total_orders / total_duration_sec, 2) if total_duration_sec > 0 else 0
 
-    metrics = {
+    metrics: dict[str, object] = {
         "total_orders": total_orders,
         "reserved_count": reserved_count,
         "backordered_count": backordered_count,

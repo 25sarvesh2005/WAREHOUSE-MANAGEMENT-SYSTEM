@@ -123,7 +123,7 @@ async def complete_ai_interaction(
     safety_decision: str,
     response_excerpt: str | None = None,
     refusal_reason: str | None = None,
-    retrieved_references: list[object] | None = None,
+    retrieved_references: Sequence[object] | None = None,
     metadata_json: dict[str, object] | None = None,
     completed_at: datetime | None = None,
 ) -> AIInteraction:
@@ -155,7 +155,7 @@ async def complete_ai_interaction(
     interaction.response_excerpt = response_excerpt
     interaction.refusal_reason = refusal_reason
     if retrieved_references is not None:
-        interaction.retrieved_references = retrieved_references
+        interaction.retrieved_references = list(retrieved_references)
     if metadata_json is not None:
         interaction.metadata_json = metadata_json
     interaction.completed_at = completed_at or datetime.now(UTC)

@@ -32,7 +32,7 @@ from __future__ import annotations
 import uuid
 from contextvars import ContextVar
 
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -56,7 +56,7 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
     request lifecycle.
     """
 
-    async def dispatch(self, request: Request, call_next: object) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         """Inject a correlation request ID and propagate it to the response.
 
         Args:

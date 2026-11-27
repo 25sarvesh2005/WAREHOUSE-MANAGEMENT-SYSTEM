@@ -36,6 +36,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from common.logger import get_logger
+from core.config.settings import get_settings
 from core.services.ai.provider import AIProvider, DisabledAIProvider
 from core.services.ai.types import AIProviderRequest
 
@@ -275,7 +276,7 @@ async def parse_receiving_transcript(
             )
             request = AIProviderRequest(
                 prompt=f"Spoken transcript: \"{clean_transcript}\"",
-                model_name="gemini-3.1-flash-lite-preview",
+                model_name=get_settings().ai_model,
                 system_instruction=system_prompt,
             )
             response = await ai_provider.generate_text(request)

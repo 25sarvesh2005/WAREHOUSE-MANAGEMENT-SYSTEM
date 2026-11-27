@@ -239,11 +239,15 @@ async def lookup_available_inventory(
 
     if seller_id is not None:
         stmt = stmt.where(InventoryBalance.seller_id == seller_id)
-    elif seller_ids:
+    elif seller_ids is not None:
+        if not seller_ids:
+            return []
         stmt = stmt.where(InventoryBalance.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(InventoryBalance.warehouse_id == warehouse_id)
-    elif warehouse_ids:
+    elif warehouse_ids is not None:
+        if not warehouse_ids:
+            return []
         stmt = stmt.where(InventoryBalance.warehouse_id.in_(warehouse_ids))
 
     result = await session.execute(stmt)
@@ -320,11 +324,15 @@ async def lookup_recent_ledger_movements(
     )
     if seller_id is not None:
         stmt = stmt.where(InventoryMovement.seller_id == seller_id)
-    elif seller_ids:
+    elif seller_ids is not None:
+        if not seller_ids:
+            return []
         stmt = stmt.where(InventoryMovement.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(InventoryMovement.warehouse_id == warehouse_id)
-    elif warehouse_ids:
+    elif warehouse_ids is not None:
+        if not warehouse_ids:
+            return []
         stmt = stmt.where(InventoryMovement.warehouse_id.in_(warehouse_ids))
 
     result = await session.execute(stmt)
@@ -358,6 +366,8 @@ async def lookup_order_status(
     reference_number: str | None,
     seller_id: UUID | None,
     warehouse_id: UUID | None,
+    seller_ids: Sequence[UUID] | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
 ) -> OperationalStatusEvidence | None:
     """
     Read one order status record by ID or seller order number.
@@ -368,6 +378,8 @@ async def lookup_order_status(
         reference_number: Optional seller order number.
         seller_id: Optional exact seller filter.
         warehouse_id: Optional exact warehouse filter.
+        seller_ids: Optional permitted seller scope filter.
+        warehouse_ids: Optional permitted warehouse scope filter.
 
     Returns:
         OperationalStatusEvidence | None: Matching order evidence or None.
@@ -387,8 +399,16 @@ async def lookup_order_status(
         stmt = stmt.where(Order.seller_order_number == reference_number)
     if seller_id is not None:
         stmt = stmt.where(Order.seller_id == seller_id)
+    elif seller_ids is not None:
+        if not seller_ids:
+            return None
+        stmt = stmt.where(Order.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(Order.warehouse_id == warehouse_id)
+    elif warehouse_ids is not None:
+        if not warehouse_ids:
+            return None
+        stmt = stmt.where(Order.warehouse_id.in_(warehouse_ids))
 
     result = await session.execute(stmt)
     row = result.first()
@@ -433,6 +453,8 @@ async def lookup_receipt_status(
     reference_number: str | None,
     seller_id: UUID | None,
     warehouse_id: UUID | None,
+    seller_ids: Sequence[UUID] | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
 ) -> OperationalStatusEvidence | None:
     """
     Read one receipt status record by ID or receipt number.
@@ -443,6 +465,8 @@ async def lookup_receipt_status(
         reference_number: Optional receipt number.
         seller_id: Optional exact seller filter.
         warehouse_id: Optional exact warehouse filter.
+        seller_ids: Optional permitted seller scope filter.
+        warehouse_ids: Optional permitted warehouse scope filter.
 
     Returns:
         OperationalStatusEvidence | None: Matching receipt evidence or None.
@@ -462,8 +486,16 @@ async def lookup_receipt_status(
         stmt = stmt.where(Receipt.receipt_number == reference_number)
     if seller_id is not None:
         stmt = stmt.where(Receipt.seller_id == seller_id)
+    elif seller_ids is not None:
+        if not seller_ids:
+            return None
+        stmt = stmt.where(Receipt.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(Receipt.warehouse_id == warehouse_id)
+    elif warehouse_ids is not None:
+        if not warehouse_ids:
+            return None
+        stmt = stmt.where(Receipt.warehouse_id.in_(warehouse_ids))
 
     result = await session.execute(stmt)
     row = result.first()
@@ -509,6 +541,8 @@ async def lookup_transfer_status(
     reference_number: str | None,
     seller_id: UUID | None,
     warehouse_id: UUID | None,
+    seller_ids: Sequence[UUID] | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
 ) -> OperationalStatusEvidence | None:
     """
     Read one transfer status record by ID or transfer number.
@@ -519,6 +553,8 @@ async def lookup_transfer_status(
         reference_number: Optional transfer number.
         seller_id: Optional exact seller filter.
         warehouse_id: Optional origin/destination warehouse filter.
+        seller_ids: Optional permitted seller scope filter.
+        warehouse_ids: Optional permitted warehouse scope filter.
 
     Returns:
         OperationalStatusEvidence | None: Matching transfer evidence or None.
@@ -541,10 +577,21 @@ async def lookup_transfer_status(
         stmt = stmt.where(Transfer.transfer_number == reference_number)
     if seller_id is not None:
         stmt = stmt.where(Transfer.seller_id == seller_id)
+    elif seller_ids is not None:
+        if not seller_ids:
+            return None
+        stmt = stmt.where(Transfer.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(
             (Transfer.origin_warehouse_id == warehouse_id)
             | (Transfer.destination_warehouse_id == warehouse_id)
+        )
+    elif warehouse_ids is not None:
+        if not warehouse_ids:
+            return None
+        stmt = stmt.where(
+            Transfer.origin_warehouse_id.in_(warehouse_ids)
+            | Transfer.destination_warehouse_id.in_(warehouse_ids)
         )
 
     result = await session.execute(stmt)
@@ -592,6 +639,8 @@ async def lookup_shipment_status(
     reference_number: str | None,
     seller_id: UUID | None,
     warehouse_id: UUID | None,
+    seller_ids: Sequence[UUID] | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
 ) -> OperationalStatusEvidence | None:
     """
     Read one shipment status record by ID or tracking number.
@@ -602,6 +651,8 @@ async def lookup_shipment_status(
         reference_number: Optional tracking number.
         seller_id: Optional exact seller filter through order ownership.
         warehouse_id: Optional exact warehouse filter.
+        seller_ids: Optional permitted seller scope filter.
+        warehouse_ids: Optional permitted warehouse scope filter.
 
     Returns:
         OperationalStatusEvidence | None: Matching shipment evidence or None.
@@ -622,8 +673,16 @@ async def lookup_shipment_status(
         stmt = stmt.where(Shipment.tracking_number == reference_number)
     if seller_id is not None:
         stmt = stmt.where(Order.seller_id == seller_id)
+    elif seller_ids is not None:
+        if not seller_ids:
+            return None
+        stmt = stmt.where(Order.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(Shipment.warehouse_id == warehouse_id)
+    elif warehouse_ids is not None:
+        if not warehouse_ids:
+            return None
+        stmt = stmt.where(Shipment.warehouse_id.in_(warehouse_ids))
 
     result = await session.execute(stmt)
     row = result.first()
@@ -677,6 +736,8 @@ async def lookup_return_status(
     reference_number: str | None,
     seller_id: UUID | None,
     warehouse_id: UUID | None,
+    seller_ids: Sequence[UUID] | None = None,
+    warehouse_ids: Sequence[UUID] | None = None,
 ) -> OperationalStatusEvidence | None:
     """
     Read one return status record by ID or return number.
@@ -687,6 +748,8 @@ async def lookup_return_status(
         reference_number: Optional return number.
         seller_id: Optional exact seller filter.
         warehouse_id: Optional exact warehouse filter.
+        seller_ids: Optional permitted seller scope filter.
+        warehouse_ids: Optional permitted warehouse scope filter.
 
     Returns:
         OperationalStatusEvidence | None: Matching return evidence or None.
@@ -706,8 +769,16 @@ async def lookup_return_status(
         stmt = stmt.where(Return.return_number == reference_number)
     if seller_id is not None:
         stmt = stmt.where(Return.seller_id == seller_id)
+    elif seller_ids is not None:
+        if not seller_ids:
+            return None
+        stmt = stmt.where(Return.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         stmt = stmt.where(Return.warehouse_id == warehouse_id)
+    elif warehouse_ids is not None:
+        if not warehouse_ids:
+            return None
+        stmt = stmt.where(Return.warehouse_id.in_(warehouse_ids))
 
     result = await session.execute(stmt)
     row = result.first()
@@ -833,6 +904,14 @@ async def lookup_operational_exceptions(
         .order_by(PickTask.created_at.desc())
         .limit(25)
     )
+    if seller_id is not None:
+        pick_stmt = pick_stmt.join(Order, PickTask.order_id == Order.id).where(
+            Order.seller_id == seller_id
+        )
+    elif seller_ids is not None:
+        pick_stmt = pick_stmt.join(Order, PickTask.order_id == Order.id).where(
+            Order.seller_id.in_(seller_ids)
+        )
     if warehouse_id is not None:
         pick_stmt = pick_stmt.where(PickTask.warehouse_id == warehouse_id)
     elif warehouse_ids is not None:
@@ -905,6 +984,10 @@ async def lookup_operational_exceptions(
         .order_by(Transfer.created_at.desc())
         .limit(25)
     )
+    if seller_id is not None:
+        transfer_stmt = transfer_stmt.where(Transfer.seller_id == seller_id)
+    elif seller_ids is not None:
+        transfer_stmt = transfer_stmt.where(Transfer.seller_id.in_(seller_ids))
     if warehouse_id is not None:
         transfer_stmt = transfer_stmt.where(
             (Transfer.origin_warehouse_id == warehouse_id)
