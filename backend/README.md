@@ -8,7 +8,7 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20Async-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0%20AsyncPG-D71F00?style=for-the-badge&logo=sqlalchemy&logoColor=white)](https://www.sqlalchemy.org/)
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-2.5%20Flash%20RAG-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
-[![Pytest Suite](https://img.shields.io/badge/Tests-122%2F122%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](#-automated-testing--ci-verification)
+[![Pytest Suite](https://img.shields.io/badge/Tests-147_Collected-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](#-automated-testing--ci-verification)
 [![FastMCP](https://img.shields.io/badge/Model_Context_Protocol-FastMCP_2024--11--05-7C3AED?style=for-the-badge&logo=anthropic&logoColor=white)](https://modelcontextprotocol.io)
 [![Alembic Migrations](https://img.shields.io/badge/Alembic-Synchronous%20Runner-orange?style=for-the-badge)](https://alembic.sqlalchemy.org/)
 [![Docker Ready](https://img.shields.io/badge/Docker-Multi--Stage%20Container-2496ED?style=for-the-badge&logo=docker&logoColor=white)](#-containerization--docker-deployment)
@@ -115,14 +115,14 @@ The system seeds 5 enterprise personas covering all operational domains. All acc
 
 | Persona | Role Badge | Email Address | Default Password | Scopes & Responsibilities |
 |---|---|---|---|---|
-| **Administrator** | `ADMIN` | `admin@whitfield.com` | `WhitfieldAdmin123!` | System configuration, tenant provisioning, audit log inspection, facility management |
-| **Warehouse Manager** | `MANAGER` | `manager@whitfield.com` | `WhitfieldManager123!` | Inter-facility transfers, stock adjustments, wave releases, AI rebalancing approval |
-| **Dock Receiver** | `RECEIVER` | `receiver@whitfield.com` | `WhitfieldReceiver123!` | Inbound PO check-in, pallet verification, Voice AI dock station, damage inspection |
-| **Lead Picker/Packer** | `PICKER` | `picker@whitfield.com` | `WhitfieldPicker123!` | Wave picking, short-pick quarantine logging, packing slips, carrier dispatch |
-| **Seller Partner** | `SELLER` | `seller@whitfield.com` | `WhitfieldSeller123!` | Merchant portal (`SL-AURA`), dedicated SKU stock reports, RMA requests |
+| **Administrator** | `ADMIN` | `admin@whitfield.local` | `BOOTSTRAP_ADMIN_PASSWORD` (`WhitfieldAdmin123!` in Docker / enterprise seed) | System configuration, tenant provisioning, audit log inspection, facility management |
+| **Warehouse Manager** | `MANAGER` | `manager@whitfield.local` | `Manager123!` | Inter-facility transfers, stock adjustments, wave releases, AI rebalancing approval |
+| **Dock Receiver** | `RECEIVER` | `receiver@whitfield.local` | `Receiver123!` | Inbound PO check-in, pallet verification, Voice AI dock station, damage inspection |
+| **Lead Picker/Packer** | `PICKER` | `picker@whitfield.local` | `Picker123!` | Wave picking, short-pick quarantine logging, packing slips, carrier dispatch |
+| **Seller Partner** | `SELLER` | `seller@whitfield.local` | `Seller123!` | Merchant portal (`SL-AURA`), dedicated SKU stock reports, RMA requests |
 
 > [!TIP]
-> Both `.com` and `.local` email suffixes (e.g. `admin@whitfield.local`) are seeded and fully functional in development.
+> Ensure `SEED_SAMPLE_DATA=true` and `INITIALIZE_SCHEMA_ON_STARTUP=true` in development `.env` so `core/database/seed.py` seeds these accounts on startup.
 
 ---
 
@@ -267,7 +267,7 @@ uvicorn main:app --reload --host 127.0.0.1 --port 8080
 
 ## 🧪 Automated Testing & CI Verification
 
-The backend includes a comprehensive, battle-tested test suite with **119 unit and end-to-end test cases**:
+The backend includes a test suite with **147 collected tests across 22 unit modules** (`104` standalone unit/controller/schema/migration tests and `43` live-PostgreSQL tests across background jobs, outbox, MCP tools, webhooks, voice receiving, and system flaw regressions) plus live-API E2E scripts in `tests/e2e/`:
 
 ```powershell
 # Run the complete test suite

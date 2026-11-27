@@ -5,7 +5,7 @@
 
 [![Live App on Vercel](https://img.shields.io/badge/Live_Deployment-Vercel-black?style=for-the-badge&logo=vercel&logoColor=white)](https://warehouse-management-system-jade-seven.vercel.app)
 [![API on Render](https://img.shields.io/badge/Live_API-Render-46E3B7?style=for-the-badge&logo=render&logoColor=white)](https://whitfield-wms-api.onrender.com/docs)
-[![CI Tests](https://img.shields.io/badge/Pytest_Suite-122_Passed_%E2%9C%94-2ea44f?style=for-the-badge&logo=pytest&logoColor=white)](https://github.com/25sarvesh2005/WAREHOUSE-MANAGEMENT-SYSTEM/actions)
+[![CI Tests](https://img.shields.io/badge/Pytest_Suite-147_Tests-2ea44f?style=for-the-badge&logo=pytest&logoColor=white)](https://github.com/25sarvesh2005/WAREHOUSE-MANAGEMENT-SYSTEM/actions)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React 19](https://img.shields.io/badge/React_19-Vite_8-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8+-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -119,15 +119,15 @@ The Whitfield Fulfillment WMS has successfully completed all development phases 
 
 ## 👥 Role-Based Access Control (RBAC)
 
-The system comes pre-configured with 5 distinct personas. You can use either `.com` or `.local` credentials, or click the **1-Click Quick Demo Login** buttons on the sign-in page:
+The system comes pre-configured with 5 distinct development personas seeded in `core/database/seed.py`:
 
 | Role | Email ID | Password | Scope & Responsibilities |
 |---|---|---|---|
-| 👑 **Administrator** | `admin@whitfield.com` | `WhitfieldAdmin123!` | Global tenant provisioning, facility control, system & AI audit logs |
-| 🏬 **Warehouse Manager** | `manager@whitfield.com` | `WhitfieldManager123!` | Multi-facility inventory management (Reno & Columbus), transfers & exceptions |
-| 📥 **Dock Receiver** | `receiver@whitfield.com` | `WhitfieldReceiver123!` | Inbound dock deliveries, pallet verification, Voice AI intake station |
-| 📦 **Lead Picker/Packer** | `picker@whitfield.com` | `WhitfieldPicker123!` | Pick waves, short-pick quarantine, carrier dispatch, tracking generation |
-| 🏷️ **Seller Partner** | `seller@whitfield.com` | `WhitfieldSeller123!` | Aura Electronics merchant portal (`SL-AURA`), dedicated SKU stock & RMAs |
+| 👑 **Administrator** | `admin@whitfield.local` | `BOOTSTRAP_ADMIN_PASSWORD` (default `WhitfieldAdmin123!` in Docker / `seed_enterprise_data.py`) | Global tenant provisioning, facility control, system & AI audit logs |
+| 🏬 **Warehouse Manager** | `manager@whitfield.local` | `Manager123!` | Multi-facility inventory management (Reno & Columbus), transfers & exceptions |
+| 📥 **Dock Receiver** | `receiver@whitfield.local` | `Receiver123!` | Inbound dock deliveries, pallet verification, Voice AI intake station |
+| 📦 **Lead Picker/Packer** | `picker@whitfield.local` | `Picker123!` | Pick waves, short-pick quarantine, carrier dispatch, tracking generation |
+| 🏷️ **Seller Partner** | `seller@whitfield.local` | `Seller123!` | Aura Electronics merchant portal (`SL-AURA`), dedicated SKU stock & RMAs |
 
 ---
 
@@ -189,15 +189,8 @@ flowchart TB
 
 The entire backend and frontend pipelines are continuously verified with a **4-Job GitHub Actions CI Pipeline**:
 
-```bash
-============================ 122 passed in 58.40s =============================
-```
-
-- **Backend Pytest Suite:** **122 / 122 tests passed (100% GREEN)**
-  - Outbox flow tests (`test_outbox_flows.py`): 4 passed
-  - Background SLA jobs (`test_background_jobs.py`): 5 passed
-  - FastMCP server tools (`test_mcp_tools.py`): 3 passed
-  - Domain controllers, reservation idempotency, row locking, and system flaw suites: 110 passed
+- **Backend Pytest Suite:** **147 collected tests across 22 unit modules** (`104` standalone controller/schema/migration/safety tests + `43` live-PostgreSQL tests across outbox, background jobs, MCP, webhooks, voice receiving, and flaw regression suites)
+- **Frontend Playwright E2E Suite:** **134 tests passed across 13 spec files** (including `@axe-core/playwright` WCAG accessibility checks, using mocked `/api/v1/*` routes)
 - **Concurrency Stress Test (`load_test_reservations.py`):** Verified 0 over-allocations and strict ledger consistency under concurrent load.
 - **Frontend Secret Audit:** Verified 0 backend credentials, secrets, or database URLs leaked into client bundles.
 - **Frontend Accessibility (A11y):** Axe-core automated tests across all primary authenticated and unauthenticated views.
@@ -334,7 +327,7 @@ WAREHOUSE-MANAGEMENT-SYSTEM/
 │   │   ├── services/voice/         # Web Speech API & Sarvam audio pipeline
 │   │   ├── database/               # Database engine, session, Alembic migrations
 │   │   └── jobs/                   # Periodic background workers (outbox, SLAs)
-│   ├── tests/                      # 122+ Pytest unit and E2E test suites
+│   ├── tests/                      # 147 Pytest unit tests (22 modules) and E2E suites
 │   ├── tools/                      # Data seeders, load tests & verification scripts
 │   ├── Dockerfile                  # Multi-stage backend container build
 │   └── requirements.txt            # Python dependencies
