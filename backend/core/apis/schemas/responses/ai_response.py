@@ -283,7 +283,7 @@ class AIDraftRecommendationResponse(BaseModel):
     """Response returned when a new draft recommendation is generated."""
 
     interaction_id: UUID
-    draft_id: UUID
+    draft_id: UUID | None = None
     action_type: str
     status: str
     recommendation_summary: str

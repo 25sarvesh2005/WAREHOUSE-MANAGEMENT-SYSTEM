@@ -24,6 +24,14 @@ async def run_reservation_load_test(
 ) -> dict[str, object]:
     """
     Run concurrent reservation attempts against limited stock.
+
+    Args:
+        concurrency: Number of concurrent reservation workers.
+        total_orders: Total orders attempting to reserve 1 unit each.
+        initial_stock: Initial available inventory units (fewer than total_orders).
+
+    Returns:
+        dict[str, object]: Performance and correctness metrics.
     """
     if _backend_dir not in sys.path:
         sys.path.insert(0, _backend_dir)
@@ -39,17 +47,6 @@ async def run_reservation_load_test(
     from core.models.catalog_model import Product
     from core.models.identity_model import Seller, User, Warehouse
     from core.models.inventory_model import InventoryBalance
-    """
-    Run concurrent reservation attempts against limited stock.
-
-    Args:
-        concurrency: Number of concurrent reservation workers.
-        total_orders: Total orders attempting to reserve 1 unit each.
-        initial_stock: Initial available inventory units (fewer than total_orders).
-
-    Returns:
-        dict[str, object]: Performance and correctness metrics.
-    """
     print("=== Starting Reservation Concurrency Load Test ===")
     print(
         f"Concurrency: {concurrency} workers | Total Orders: {total_orders}"

@@ -105,7 +105,6 @@ class AIController:
             HTTPException: If scope or validation checks fail.
         """
         settings = get_settings()
-        self._ensure_ai_provider_available(settings)
         raw_query = (request.sku or "").strip()
         if request.prompt:
             prompt = request.prompt
@@ -123,6 +122,7 @@ class AIController:
                 safety_decision=safety.decision,
                 refusal_reason=safety.reason,
             )
+        self._ensure_ai_provider_available(settings)
 
         self._safety_guard.ensure_read_only_tool("inventory_lookup")
         async with transaction_session() as session:
@@ -226,7 +226,6 @@ class AIController:
             HTTPException: If scope or validation checks fail.
         """
         settings = get_settings()
-        self._ensure_ai_provider_available(settings)
         prompt = request.prompt or (
             f"Explain recent inventory ledger changes for SKU {request.sku}."
         )
@@ -240,6 +239,7 @@ class AIController:
                 safety_decision=safety.decision,
                 refusal_reason=safety.reason,
             )
+        self._ensure_ai_provider_available(settings)
 
         self._safety_guard.ensure_read_only_tool("ledger_explanation")
         async with transaction_session() as session:
@@ -349,7 +349,6 @@ class AIController:
             HTTPException: If scope, record type, or lookup checks fail.
         """
         settings = get_settings()
-        self._ensure_ai_provider_available(settings)
         tool_name, category = self._status_tool_config(record_type)
         prompt = request.prompt or self._status_prompt(record_type, request)
         safety = self._safety_guard.evaluate_prompt(prompt)
@@ -362,6 +361,7 @@ class AIController:
                 safety_decision=safety.decision,
                 refusal_reason=safety.reason,
             )
+        self._ensure_ai_provider_available(settings)
 
         self._safety_guard.ensure_read_only_tool(tool_name)
         async with transaction_session() as session:
@@ -745,14 +745,13 @@ class AIController:
             HTTPException: If scope or lookup checks fail.
         """
         settings = get_settings()
-        self._ensure_ai_provider_available(settings)
         prompt = (
             request.prompt
             or "Summarize active operational exceptions across warehouse subsystems."
         )
         safety = self._safety_guard.evaluate_prompt(prompt)
         if not safety.allowed:
-            return await self._record_refusal(
+            refusal = await self._record_refusal(
                 scope,
                 settings=settings,
                 category=AIRequestCategory.EXCEPTION_SUMMARY.value,
@@ -760,6 +759,13 @@ class AIController:
                 safety_decision=safety.decision,
                 refusal_reason=safety.reason,
             )
+            return {
+                **refusal,
+                "narrative_summary": refusal["answer"],
+                "total_exceptions": 0,
+                "categories": [],
+            }
+        self._ensure_ai_provider_available(settings)
 
         self._safety_guard.ensure_read_only_tool("exception_summary")
         async with transaction_session() as session:
@@ -880,7 +886,7 @@ class AIController:
         )
         safety = self._safety_guard.evaluate_prompt(prompt)
         if not safety.allowed and safety.decision != AISafetyDecision.REFUSE_MUTATION:
-            return await self._record_refusal(
+            refusal = await self._record_refusal(
                 scope,
                 settings=settings,
                 category=AIRequestCategory.DRAFT_RECOMMENDATION.value,
@@ -888,6 +894,13 @@ class AIController:
                 safety_decision=safety.decision,
                 refusal_reason=safety.reason,
             )
+            return {
+                **refusal,
+                "draft_id": None,
+                "action_type": request.recommendation_type,
+                "recommendation_summary": refusal["answer"],
+                "draft_payload": {},
+            }
 
         recommendation_summary, provider_name, model_name, provider_metadata = (
             await self._provider_answer(

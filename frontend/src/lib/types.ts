@@ -621,7 +621,7 @@ export interface AiDraftRecommendationRequest {
 
 export interface AiDraftRecommendationResponse {
   interaction_id: string;
-  draft_id: string;
+  draft_id?: string | null;
   action_type: string;
   status: string;
   recommendation_summary: string;
