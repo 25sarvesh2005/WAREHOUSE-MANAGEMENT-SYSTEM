@@ -89,7 +89,7 @@ test.describe("Admin Console, AI Audit & Controlled Launch", () => {
     await expect(page.locator("text=Database Status").first()).toBeVisible();
     await expect(page.locator("text=Connected").first()).toBeVisible();
     await expect(page.locator("text=Alembic Revision").first()).toBeVisible();
-    await expect(page.locator("text=c1f2e3d4a5b6").first()).toBeVisible();
+    await expect(page.locator("text=j0k1l2m3n4o5").first()).toBeVisible();
 
     // Verify Pre-Launch Verification Checklist
     await expect(page.locator("text=Pre-Launch Verification Checklist").first()).toBeVisible();

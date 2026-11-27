@@ -285,11 +285,17 @@ export function AiAuditPanel() {
               className="rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none"
             >
               <option value="">All Categories</option>
-              <option value="INVENTORY_AVAILABILITY">Inventory Availability</option>
+              <option value="INVENTORY_LOOKUP">Inventory Lookup</option>
               <option value="LEDGER_EXPLANATION">Ledger Explanation</option>
-              <option value="OPERATIONAL_STATUS">Operational Status</option>
+              <option value="ORDER_STATUS">Order Status</option>
+              <option value="RECEIPT_STATUS">Receipt Status</option>
+              <option value="TRANSFER_STATUS">Transfer Status</option>
+              <option value="SHIPMENT_STATUS">Shipment Status</option>
+              <option value="RETURN_STATUS">Return Status</option>
               <option value="EXCEPTION_SUMMARY">Exception Summary</option>
               <option value="DRAFT_RECOMMENDATION">Draft Recommendation</option>
+              <option value="VOICE_RECEIVING_DRAFT">Voice Receiving Draft</option>
+              <option value="GENERAL_OPERATIONS">General Operations</option>
             </select>
 
             <select

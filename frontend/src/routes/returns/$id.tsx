@@ -22,7 +22,14 @@ import {
   useSellersQuery,
 } from "@/hooks/use-api";
 
-const DISPOSITIONS = ["AVAILABLE", "DAMAGED", "QUARANTINED", "SCRAPPED", "REJECTED"];
+const DISPOSITIONS = [
+  "AVAILABLE",
+  "RESTOCKED",
+  "DAMAGED",
+  "QUARANTINED",
+  "REJECTED",
+  "SCRAPPED",
+];
 const STEPS = ["EXPECTED", "RECEIVED", "INSPECTION", "COMPLETED"];
 
 export const Route = createFileRoute("/returns/$id")({
@@ -60,6 +67,15 @@ function ReturnDetail() {
   const status = returnOrder?.status ?? "EXPECTED";
   const stepIndex = useMemo(() => Math.max(STEPS.indexOf(status), 0), [status]);
 
+  function defaultLineQuantity(line: NonNullable<typeof returnOrder>["lines"][number]): number {
+    const received = Number(line.received_quantity ?? 0);
+    if (Number.isFinite(received) && received > 0) {
+      return received;
+    }
+    const expected = Number(line.expected_quantity ?? 0);
+    return Number.isFinite(expected) && expected > 0 ? expected : 0;
+  }
+
   async function receiveReturn() {
     if (!returnOrder) return;
     await receiveReturnMutation.mutateAsync({
@@ -67,9 +83,7 @@ function ReturnDetail() {
       lines: returnOrder.lines
         .map((line) => ({
           line_id: line.id,
-          received_quantity: Number(
-            receivedQuantities[line.id] ?? line.received_quantity ?? line.expected_quantity ?? 0,
-          ),
+          received_quantity: Number(receivedQuantities[line.id] ?? defaultLineQuantity(line)),
         }))
         .filter((line) => line.received_quantity > 0),
     });
@@ -80,13 +94,13 @@ function ReturnDetail() {
     if (!returnOrder) return;
     await inspectReturnMutation.mutateAsync({
       id: returnOrder.id,
-      dispositions: returnOrder.lines.map((line) => ({
-        return_line_id: line.id,
-        disposition_state: dispositions[line.id] ?? "AVAILABLE",
-        quantity: Number(
-          dispositionQuantities[line.id] ?? line.received_quantity ?? line.expected_quantity ?? 0,
-        ),
-      })),
+      dispositions: returnOrder.lines
+        .map((line) => ({
+          return_line_id: line.id,
+          disposition_state: dispositions[line.id] ?? "AVAILABLE",
+          quantity: Number(dispositionQuantities[line.id] ?? defaultLineQuantity(line)),
+        }))
+        .filter((item) => item.quantity > 0),
     });
     setDispositionQuantities({});
   }
@@ -180,8 +194,7 @@ function ReturnDetail() {
                     type="number"
                     min="0"
                     value={
-                      receivedQuantities[line.id] ??
-                      String(line.received_quantity || line.expected_quantity || 0)
+                      receivedQuantities[line.id] ?? String(defaultLineQuantity(line))
                     }
                     onChange={(e) =>
                       setReceivedQuantities({
@@ -213,8 +226,7 @@ function ReturnDetail() {
                       type="number"
                       min="0"
                       value={
-                        dispositionQuantities[line.id] ??
-                        String(line.received_quantity || line.expected_quantity || 0)
+                        dispositionQuantities[line.id] ?? String(defaultLineQuantity(line))
                       }
                       onChange={(e) =>
                         setDispositionQuantities({

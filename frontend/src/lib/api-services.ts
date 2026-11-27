@@ -845,14 +845,7 @@ export async function rejectAiDraftActionApi(
 }
 
 export async function getOperationalStatusReportApi(): Promise<OperationalStatusReport> {
-  // Directly hit /health/status relative to backend host
-  const res = await fetch("/health/status", {
-    headers: { Accept: "application/json" },
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch operational status: ${res.statusText}`);
-  }
-  return res.json();
+  return apiRequest<OperationalStatusReport>("/health/status");
 }
 
 export async function transcribeReceivingAudioApi(

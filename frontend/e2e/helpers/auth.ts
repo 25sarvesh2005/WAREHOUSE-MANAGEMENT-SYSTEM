@@ -557,7 +557,7 @@ export async function setupStandardApiMocks(page: Page) {
         correlation_id: "corr-12345",
         created_at: new Date().toISOString(),
         completed_at: new Date().toISOString(),
-        request_category: "INVENTORY_AVAILABILITY",
+        request_category: "INVENTORY_LOOKUP",
         status: "COMPLETED",
         provider_name: "google_genai",
         model_name: "gemini-3.1-flash-lite-preview",
@@ -603,7 +603,7 @@ export async function setupStandardApiMocks(page: Page) {
           {
             id: "00000000-0000-0000-0000-000000000080",
             created_at: new Date().toISOString(),
-            request_category: "INVENTORY_AVAILABILITY",
+            request_category: "INVENTORY_LOOKUP",
             status: "COMPLETED",
             provider_name: "google_genai",
             prompt_excerpt: "Check availability for SKU-TEST-001 in RENO",
@@ -827,7 +827,7 @@ export async function setupStandardApiMocks(page: Page) {
           status: "connected",
           latency_ms: 1.2,
         },
-        alembic_head: "c1f2e3d4a5b6",
+        alembic_head: "j0k1l2m3n4o5",
         ai: {
           status: "HEALTHY",
           provider: "google_genai",

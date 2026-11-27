@@ -14,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import { AppDialog } from "@/components/AppDialog";
+import { ConfirmActionDialog } from "@/components/ConfirmActionDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
   Button,
@@ -35,11 +36,14 @@ import type { WebhookDelivery, WebhookSubscription } from "@/lib/types";
 
 const AVAILABLE_EVENTS = [
   { id: "*", label: "* (All Outbox Events)", desc: "Stream every business event" },
-  { id: "order.allocated", label: "order.allocated", desc: "Order inventory reserved" },
-  { id: "order.cancelled", label: "order.cancelled", desc: "Customer order voided" },
-  { id: "shipment.created", label: "shipment.created", desc: "Pick task finalized" },
-  { id: "shipment.shipped", label: "shipment.shipped", desc: "Carrier dispatch recorded" },
-  { id: "inventory.adjusted", label: "inventory.adjusted", desc: "Physical cycle count shift" },
+  { id: "order.allocated", label: "order.allocated", desc: "Order inventory reserved (ORDER_RESERVED)" },
+  { id: "order.cancelled", label: "order.cancelled", desc: "Customer order voided (ORDER_CANCELLED)" },
+  { id: "shipment.created", label: "shipment.created", desc: "Pick task completed (PICK_TASK_COMPLETED)" },
+  { id: "shipment.shipped", label: "shipment.shipped", desc: "Carrier dispatch recorded (SHIPMENT_DISPATCHED)" },
+  { id: "inventory.adjusted", label: "inventory.adjusted", desc: "Physical cycle count shift (INVENTORY_ADJUSTED)" },
+  { id: "receipt.completed", label: "receipt.completed", desc: "Inbound dock receipt completed" },
+  { id: "transfer.dispatched", label: "transfer.dispatched", desc: "Inter-facility stock transfer dispatched" },
+  { id: "return.completed", label: "return.completed", desc: "Customer return inspection completed" },
 ];
 
 export function WebhookIntegrationsPanel() {
@@ -53,6 +57,8 @@ export function WebhookIntegrationsPanel() {
   const deliveries = deliveriesQuery.data ?? [];
 
   const [openCreate, setOpenCreate] = useState(false);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [createdSecrets, setCreatedSecrets] = useState<Record<string, string>>({});
   const [selectedDelivery, setSelectedDelivery] = useState<WebhookDelivery | null>(null);
   const [showSecretMap, setShowSecretMap] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -70,28 +76,36 @@ export function WebhookIntegrationsPanel() {
     setShowSecretMap((prev) => ({ ...prev, [id]: !prev[id] }));
   }
 
-  function copyToClipboard(id: string, text: string) {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  async function copyToClipboard(id: string, text?: string | null) {
+    if (!text) return;
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      setTestResult("Clipboard write unavailable in this browser context.");
+    }
   }
 
   async function handleCreate() {
     if (!newSub.url) return;
-    await createMutation.mutateAsync({
+    const created = await createMutation.mutateAsync({
       url: newSub.url,
       description: newSub.description || undefined,
       secret: newSub.secret || undefined,
       event_types: newSub.event_types.length > 0 ? newSub.event_types : ["*"],
     });
+    if (created.secret) {
+      setCreatedSecrets((prev) => ({ ...prev, [created.id]: created.secret as string }));
+    }
     setOpenCreate(false);
     setNewSub({ url: "", description: "", secret: "", event_types: ["*"] });
   }
 
-  async function handleDelete(id: string) {
-    if (confirm("Are you sure you want to delete this webhook subscription?")) {
-      await deleteMutation.mutateAsync(id);
-    }
+  async function handleConfirmDelete() {
+    if (!deleteTargetId) return;
+    await deleteMutation.mutateAsync(deleteTargetId);
+    setDeleteTargetId(null);
   }
 
   async function handleTest(sub: WebhookSubscription) {
@@ -193,6 +207,7 @@ export function WebhookIntegrationsPanel() {
             </thead>
             <tbody>
               {subscriptions.map((sub: WebhookSubscription) => {
+                const displaySecret = sub.secret ?? createdSecrets[sub.id] ?? null;
                 const isSecretShown = !!showSecretMap[sub.id];
                 const isCopied = copiedId === sub.id;
                 const isTesting = testingId === sub.id;
@@ -228,28 +243,32 @@ export function WebhookIntegrationsPanel() {
                       </div>
                     </Td>
                     <Td>
-                      <div className="flex items-center gap-1.5 font-mono text-xs text-slate-700 dark:text-slate-300">
-                        <span>{isSecretShown ? sub.secret : "••••••••••••••••"}</span>
-                        <button
-                          type="button"
-                          onClick={() => toggleShowSecret(sub.id)}
-                          aria-label={isSecretShown ? "Hide secret" : "Reveal secret"}
-                          className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
-                        >
-                          {isSecretShown ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(sub.id, sub.secret)}
-                          aria-label="Copy secret"
-                          className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
-                        >
-                          <Copy className="size-3.5" />
-                        </button>
-                        {isCopied ? (
-                          <span className="text-[10px] text-emerald-600 font-semibold">Copied!</span>
-                        ) : null}
-                      </div>
+                      {displaySecret ? (
+                        <div className="flex items-center gap-1.5 font-mono text-xs text-slate-700 dark:text-slate-300">
+                          <span>{isSecretShown ? displaySecret : "••••••••••••••••"}</span>
+                          <button
+                            type="button"
+                            onClick={() => toggleShowSecret(sub.id)}
+                            aria-label={isSecretShown ? "Hide secret" : "Reveal secret"}
+                            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+                          >
+                            {isSecretShown ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(sub.id, displaySecret)}
+                            aria-label="Copy secret"
+                            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+                          >
+                            <Copy className="size-3.5" />
+                          </button>
+                          {isCopied ? (
+                            <span className="text-[10px] text-emerald-600 font-semibold">Copied!</span>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-mono text-slate-400">Stored redacted</span>
+                      )}
                     </Td>
                     <Td>
                       <StatusBadge value={sub.status} />
@@ -269,7 +288,7 @@ export function WebhookIntegrationsPanel() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => handleDelete(sub.id)}
+                          onClick={() => setDeleteTargetId(sub.id)}
                           className="text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 p-1.5"
                           aria-label={`Delete subscription ${sub.id}`}
                         >
@@ -576,6 +595,19 @@ export function WebhookIntegrationsPanel() {
           </div>
         ) : null}
       </AppDialog>
+
+      <ConfirmActionDialog
+        open={!!deleteTargetId}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTargetId(null);
+        }}
+        title="Delete Webhook Subscription"
+        description="Are you sure you want to remove this webhook destination? Outbox events will stop dispatching to it immediately."
+        confirmLabel="Delete Subscription"
+        destructive
+        pending={deleteMutation.isPending}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

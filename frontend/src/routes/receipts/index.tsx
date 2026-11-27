@@ -102,7 +102,7 @@ function ReceiptsPage() {
   const newReceiptTriggerRef = useRef<HTMLButtonElement | null>(null);
   const voiceIntakeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
-  const [sourceType, setSourceType] = useState<"CARRIER_TRACKING" | "SELLER_DROP_OFF">(
+  const [sourceType, setSourceType] = useState<"CARRIER_TRACKING" | "DROP_OFF_TICKET">(
     "CARRIER_TRACKING",
   );
   const [form, setForm] = useState({
@@ -353,9 +353,9 @@ function ReceiptsPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setSourceType("SELLER_DROP_OFF")}
+                onClick={() => setSourceType("DROP_OFF_TICKET")}
                 className={`flex items-center justify-center gap-2 rounded-lg border p-2.5 font-semibold transition-all cursor-pointer ${
-                  sourceType === "SELLER_DROP_OFF"
+                  sourceType === "DROP_OFF_TICKET"
                     ? "border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 ring-1 ring-blue-600"
                     : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
                 }`}
@@ -402,7 +402,7 @@ function ReceiptsPage() {
               <Select
                 id="receipt-warehouse-select"
                 aria-label="Receiving Warehouse"
-                value={form.warehouse_id}
+                value={form.warehouse_id || warehouses[0]?.id || ""}
                 onChange={(e) => setForm({ ...form, warehouse_id: e.target.value })}
               >
                 {warehouses.map((w) => (
@@ -418,7 +418,7 @@ function ReceiptsPage() {
               <Select
                 id="receipt-seller-select"
                 aria-label="Seller Account"
-                value={form.seller_id}
+                value={form.seller_id || sellers[0]?.id || ""}
                 onChange={(e) => setForm({ ...form, seller_id: e.target.value })}
               >
                 {sellers.map((s) => (

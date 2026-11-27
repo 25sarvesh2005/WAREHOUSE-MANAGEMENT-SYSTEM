@@ -430,7 +430,7 @@ function AdminPage() {
                 </Td>
                 <Td className="text-muted-foreground font-medium text-xs">
                   {u.created_by_name ||
-                    (u.role === "ADMINISTRATOR" ? "System Superadmin" : "Alex Whitfield (Admin)")}
+                    (u.role === "ADMINISTRATOR" ? "System Superadmin" : "—")}
                 </Td>
                 <Td className="text-right">
                   <div className="flex items-center justify-end gap-2">
@@ -580,9 +580,11 @@ function AdminPage() {
               <tr key={w.id} className="hover:bg-primary-tint/40">
                 <Td className="font-medium">{w.code}</Td>
                 <Td className="text-muted-foreground">{w.name}</Td>
-                <Td>{w.city || "Reno"}</Td>
-                <Td>{w.state || "NV"}</Td>
-                <Td className="text-right">{w.utilization ?? 70}%</Td>
+                <Td>{w.city || "—"}</Td>
+                <Td>{w.state || "—"}</Td>
+                <Td className="text-right">
+                  {w.utilization !== undefined && w.utilization !== null ? `${w.utilization}%` : "—"}
+                </Td>
               </tr>
             ))}
           </tbody>

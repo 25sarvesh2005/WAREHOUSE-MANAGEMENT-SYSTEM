@@ -135,13 +135,15 @@ export function ControlledLaunchPanel() {
           </div>
           <div className="mt-2">
             <div className="text-lg font-bold font-mono text-foreground">
-              {statusReport?.alembic_head || "c1f2e3d4a5b6"}
+              {statusReport?.alembic_head || "j0k1l2m3n4o5"}
             </div>
             <div className="text-xs text-status-green font-medium mt-0.5">
               Head Migration Synchronized
             </div>
           </div>
-          <div className="mt-2 text-[11px] text-muted-foreground">Table: ai_feedbacks & RLS</div>
+          <div className="mt-2 text-[11px] text-muted-foreground">
+            Latest: webhook tables & RLS
+          </div>
         </Card>
 
         <Card className="p-4 flex flex-col justify-between border-l-4 border-l-status-blue">
@@ -222,8 +224,8 @@ export function ControlledLaunchPanel() {
               </span>
               <p className="text-muted-foreground">
                 Database schema up-to-date at revision{" "}
-                <span className="font-mono">c1f2e3d4a5b6</span> including RLS policies, feedback
-                tables, and idempotency constraints.
+                <span className="font-mono">{statusReport?.alembic_head || "j0k1l2m3n4o5"}</span>{" "}
+                including RLS policies, webhook/outbox tables, and idempotency constraints.
               </p>
             </div>
           </label>

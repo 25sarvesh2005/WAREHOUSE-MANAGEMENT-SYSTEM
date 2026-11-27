@@ -717,7 +717,7 @@ export interface WebhookSubscription {
   id: string;
   tenant_id: string;
   url: string;
-  secret: string;
+  secret?: string | null;
   event_types: string[];
   status: string;
   description?: string | null;

@@ -357,12 +357,13 @@ export function AiAssistant({ userRole }: { userRole: Role }) {
             type="button"
             aria-pressed={!showVoiceDock && activeCategory === "inventory"}
             onClick={() => {
+              setShowVoiceDock(false);
               setActiveCategory("inventory");
               const first = availableIntents.find((i) => i.category === "inventory");
               if (first) setSelectedIntentId(first.id);
             }}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              activeCategory === "inventory"
+              !showVoiceDock && activeCategory === "inventory"
                 ? "bg-primary text-white shadow-xs"
                 : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-border dark:border-slate-800"
             }`}
@@ -375,12 +376,13 @@ export function AiAssistant({ userRole }: { userRole: Role }) {
             type="button"
             aria-pressed={!showVoiceDock && activeCategory === "tracking"}
             onClick={() => {
+              setShowVoiceDock(false);
               setActiveCategory("tracking");
               const first = availableIntents.find((i) => i.category === "tracking");
               if (first) setSelectedIntentId(first.id);
             }}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              activeCategory === "tracking"
+              !showVoiceDock && activeCategory === "tracking"
                 ? "bg-primary text-white shadow-xs"
                 : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-border dark:border-slate-800"
             }`}
@@ -393,12 +395,13 @@ export function AiAssistant({ userRole }: { userRole: Role }) {
             type="button"
             aria-pressed={!showVoiceDock && activeCategory === "exceptions"}
             onClick={() => {
+              setShowVoiceDock(false);
               setActiveCategory("exceptions");
               const first = availableIntents.find((i) => i.category === "exceptions");
               if (first) setSelectedIntentId(first.id);
             }}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              activeCategory === "exceptions"
+              !showVoiceDock && activeCategory === "exceptions"
                 ? "bg-primary text-white shadow-xs"
                 : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-border dark:border-slate-800"
             }`}

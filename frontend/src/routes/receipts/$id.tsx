@@ -235,8 +235,12 @@ function ReceiptDetail() {
   }
 
   async function handleOverrideDuplicate() {
-    if (!overrideForm.override_reason.trim()) {
-      setOverrideError("Manager override justification is required.");
+    if (!overrideForm.original_receipt_id.trim()) {
+      setOverrideError("Original completed receipt UUID is required.");
+      return;
+    }
+    if (overrideForm.override_reason.trim().length < 5) {
+      setOverrideError("Manager override justification (at least 5 characters) is required.");
       return;
     }
     setOverrideError(null);
@@ -244,7 +248,7 @@ function ReceiptDetail() {
       await overrideDuplicateMutation.mutateAsync({
         receiptId: receipt!.id,
         override: {
-          original_receipt_id: overrideForm.original_receipt_id.trim() || "",
+          original_receipt_id: overrideForm.original_receipt_id.trim(),
           override_reason: overrideForm.override_reason.trim(),
         },
       });
@@ -377,6 +381,17 @@ function ReceiptDetail() {
           <div className="mt-3 flex flex-wrap gap-2">
             <input
               type="text"
+              aria-label="Original Receipt ID"
+              value={overrideForm.original_receipt_id}
+              onChange={(e) =>
+                setOverrideForm({ ...overrideForm, original_receipt_id: e.target.value })
+              }
+              placeholder="Original completed receipt UUID..."
+              className="w-64 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none"
+            />
+            <input
+              type="text"
+              aria-label="Override Justification"
               value={overrideForm.override_reason}
               onChange={(e) =>
                 setOverrideForm({ ...overrideForm, override_reason: e.target.value })
