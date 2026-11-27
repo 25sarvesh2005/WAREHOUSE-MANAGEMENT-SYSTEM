@@ -28,7 +28,7 @@ Run these commands from the repository root:
 .\.venv\Scripts\python -m tools.audit_frontend_secrets
 .\.venv\Scripts\python -m tools.verify_production_env
 
-# 3. Database migrations (Head: i9j0k1l2m3n4)
+# 3. Database migrations (Head: j0k1l2m3n4o5)
 cd backend
 ..\.venv\Scripts\alembic upgrade head
 cd ..
@@ -61,7 +61,7 @@ GET /health/ready -> 200 {"status": "ready"}
 GET /health/status -> 200 {
   "status": "HEALTHY",
   "database": {"status": "connected"},
-  "alembic_head": "i9j0k1l2m3n4",
+  "alembic_head": "j0k1l2m3n4o5",
   "ai": {"status": "HEALTHY" / "DISABLED"}
 }
 
@@ -77,7 +77,7 @@ GET /api/v1/webhooks/deliveries -> 200 []
 
 ## 4. Controlled Launch Execution Sequence
 
-1. **Apply Alembic Migrations**: Ensure database is at revision `i9j0k1l2m3n4`.
+1. **Apply Alembic Migrations**: Ensure database is at revision `j0k1l2m3n4o5`.
 2. **Start Backend API Service**: Ensure environment validation passes with zero critical warnings.
 3. **Verify Master Data**: Confirm Warehouses (RNO, CMH), Sellers (Aura, Nordic, Vitality, Apex), Products, and Locations are registered.
 4. **Stage Opening Inventory**: Upload source workbook via UI (**Admin -> Migration**) or CLI (`python -m tools.rehearse_migration`).

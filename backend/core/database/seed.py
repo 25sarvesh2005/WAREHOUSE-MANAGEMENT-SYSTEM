@@ -133,7 +133,7 @@ async def initialize_schema_for_development() -> None:
         await connection.execute(
             text(
                 "INSERT INTO alembic_version (version_num) "
-                "VALUES ('i9j0k1l2m3n4') "
+                "VALUES ('j0k1l2m3n4o5') "
                 "ON CONFLICT DO NOTHING"
             )
         )
